@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Throw and catch</title>
+<meta name="claude:search" content="A phone game drawn in pencil on lined notebook paper. A small stick figure throws a ball to a big stick figure on a hill: pull back to aim, let go to throw, and land the ball in the big kid's hands. Ten balls a round, catch streaks and wind make it harder. A doodle-style slingshot or toss game, like a hand-drawn Angry Birds aim.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap">
+<style>
+:root{--paper:#f1ece2;--pen:#3d3d3d}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--paper);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:'Gochi Hand',cursive,system-ui;color:var(--pen)}
+canvas{display:block;width:100vw;height:100dvh}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;font-size:26px;pointer-events:none}
+#hud b{font-weight:400}
+#mu{pointer-events:auto;font:inherit;font-size:22px;color:var(--pen);background:none;border:2px solid var(--pen);border-radius:14px 8px 12px 9px;min-width:64px;min-height:44px;padding:0 10px;cursor:pointer}
+#msg{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 64px);text-align:center;font-size:30px;pointer-events:none;transition:opacity .3s}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(241,236,226,.85)}
+#ov h1{font-size:52px;line-height:1.05;font-weight:400}
+#ov p{font-size:22px;max-width:320px;line-height:1.3}
+#go{font:inherit;font-size:30px;color:var(--pen);background:none;border:3px solid var(--pen);border-radius:18px 10px 16px 12px;padding:8px 34px;min-height:56px;cursor:pointer}
+#go:focus-visible,#mu:focus-visible{outline:3px dashed var(--pen);outline-offset:4px}
+.hide{display:none!important}
+</style>
+<canvas id="c"></canvas>
+<div id="hud"><b id="sc">0</b><button id="mu" aria-label="Sound on or off">♪ on</button><b id="bl">Ball 1/10</b></div>
+<div id="msg"></div>
+<div id="ov">
+  <h1 id="t">Throw and catch</h1>
+  <p id="m">Pull back from the little kid and let go to throw.<br>Get the ball into the big kid's hands!<br>10 balls. Catches in a row score extra.</p>
+  <button id="go">Play</button>
+</div>
+<script>
+{
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const sc=$('sc'),bl=$('bl'),msg=$('msg'),ov=$('ov'),go=$('go'),tt=$('t'),mm=$('m'),mu=$('mu');
+const PEN='#3d3d3d',RED='#c8402e';
+let W,H,D,best=0,muted=false;
+try{best=+localStorage.getItem('catch-best')||0;muted=localStorage.getItem('catch-mute')==='1'}catch(e){}
+function size(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;x.setTransform(D,0,0,D,0,0);if(st!=='fly')place(false)}
+
+// ---------- sound ----------
+let ac=null,master=null,noiseBuf=null;
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=muted?0:.8;master.connect(ac.destination);
+    noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){ac=null}
+}
+function tone(f,dur,type='sine',vol=.3,slide=0,delay=0){
+  if(!ac)return;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.type=type;
+  o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f*slide),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(master);o.start(t);o.stop(t+dur+.02)}
+function noise(dur,from,to,vol){
+  if(!ac)return;const t=ac.currentTime,n=ac.createBufferSource();n.buffer=noiseBuf;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.Q.value=1;f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+dur);
+  const g=ac.createGain();g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(vol,t+.04);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  n.connect(f).connect(g).connect(master);n.start(t);n.stop(t+dur+.02)}
+const sfx={
+  stretch:p=>tone(200+p*300,.05,'triangle',.06),
+  throw:()=>noise(.3,500,2500,.35),
+  catch:s=>{tone(300,.08,'square',.15,.6);[523,659,784,1047].slice(0,2+Math.min(2,s)).forEach((f,i)=>tone(f,.18,'triangle',.22,1,.08+i*.08))},
+  miss:()=>{tone(140,.25,'sine',.35,.5);noise(.25,300,150,.2)},
+  splash:()=>noise(.5,1800,300,.4),
+  end:()=>[392,330,262].forEach((f,i)=>tone(f,.3,'triangle',.25,1,i*.17)),
+  start:()=>[392,523,659].forEach((f,i)=>tone(f,.15,'triangle',.22,1,i*.09))};
+function setMute(m){muted=m;mu.textContent=m?'♪ off':'♪ on';if(master)master.gain.value=m?0:.8;try{localStorage.setItem('catch-mute',m?'1':'0')}catch(e){}}
+mu.addEventListener('click',e=>{e.stopPropagation();audio();setMute(!muted)});
+
+// ---------- pencil lines ----------
+let boil=0;
+const j=s=>Math.sin(s*12.9898+boil*78.233)*43758.5453%1*1.4;
+function ln(a,b,c,d,s=1){x.beginPath();x.moveTo(a+j(s),b+j(s+1));x.quadraticCurveTo((a+c)/2+j(s+2)*1.4,(b+d)/2+j(s+3)*1.4,c+j(s+4),d+j(s+5));x.stroke()}
+function circ(cx,cy,rx,ry=rx,s=1){x.beginPath();for(let i=0;i<=20;i++){const a=i/20*Math.PI*2+.3;x.lineTo(cx+Math.cos(a)*(rx+j(s+i)),cy+Math.sin(a)*(ry+j(s+i)))}x.stroke()}
+function rect(a,b,w,h,s){ln(a,b,a+w,b,s);ln(a+w,b,a+w,b+h,s+1);ln(a+w,b+h,a,b+h,s+2);ln(a,b+h,a,b,s+3)}
+
+// ---------- world ----------
+let st="menu",score=0,ball=1,streak=0,catches=0,wind,thrower,catcher,b,trail,aim,cheer=0,celebrate=0,flash=0,now=0,last=0,waitT=0;
+const S=()=>Math.min(W,H*.62);
+const G=()=>H*1.15;
+function place(newSpot=true){
+  const s=S();
+  thrower={x:W*.8,y:H*.74,s:s*.16};
+  if(newSpot||!catcher){
+    const lvl=catches||0;
+    const cx=W*(.18+Math.random()*(.26+Math.min(.12,lvl*.02)));
+    const cy=H*(.66-Math.random()*Math.min(.16,.04+lvl*.02));
+    catcher={x:cx,y:cy,s:s*.23,hx:0,hy:0,reach:0};
+  }else{catcher.s=s*.23}
+}
+function hands(){ // big kid's ball-hands, with a little reach toward the ball
+  const c=catcher,s=c.s,top=c.y-s*1.55;
+  const base=[[c.x-s*.38,top+s*.1],[c.x+s*.38,top+s*.1]];
+  return base.map(([hx,hy])=>[hx+c.hx*c.reach,hy+c.hy*c.reach]);
+}
+function newGame(){score=0;ball=1;streak=0;catches=0;wind=0;b=null;trail=[];celebrate=0;place(true);st='aim';hud()}
+function hud(){sc.textContent=score;bl.textContent='Ball '+Math.min(ball,10)+'/10'}
+function say(t,c){msg.textContent=t;msg.style.color=c||PEN;msg.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>msg.style.opacity=0,1100)}
+function handPos(){const t=thrower,s=t.s;return[t.x-s*.55,t.y-s*2.15]}
+
+function launch(vx,vy){const [hx,hy]=handPos();b={x:hx,y:hy,vx,vy,rot:0};trail=[];st='fly';sfx.throw()}
+
+function nextBall(){
+  ball++;b=null;
+  if(ball>10){end();return}
+  if(catches>=3)wind=(Math.random()-.5)*Math.min(1,(catches-2)*.25)*H*.5;
+  place(true);st='aim';hud();
+}
+function end(){
+  st='over';sfx.end();
+  if(score>best){best=score;try{localStorage.setItem('catch-best',best)}catch(e){}}
+  tt.textContent=score>=15?'Amazing!':score>=8?'Nice throwing!':'Good try!';
+  mm.innerHTML='Score: '+score+'<br>Best: '+best;go.textContent='Again';ov.classList.remove('hide')}
+
+function step(dt){
+  // big kid reaches toward a ball that's close
+  const c=catcher;
+  if(b&&st==='fly'){
+    const top=c.y-c.s*1.4,dx=b.x-c.x,dy=b.y-top,d=Math.hypot(dx,dy);
+    const want=d<c.s*1.6?1:0;c.reach+=(want-c.reach)*Math.min(1,dt*8);
+    if(d>0){c.hx=Math.max(-1,Math.min(1,dx/d))*c.s*.28;c.hy=Math.max(-1,Math.min(1,dy/d))*c.s*.28}
+  }else c.reach*=.9;
+  if(st==='fly'){
+    b.vy+=G()*dt;b.vx+=wind*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.rot+=dt*8;
+    trail.push([b.x,b.y]);if(trail.length>14)trail.shift();
+    // catch?
+    const hs=hands(),r=c.s*.32;
+    const mid=[(hs[0][0]+hs[1][0])/2,(hs[0][1]+hs[1][1])/2];
+    if(hs.some(h=>Math.hypot(b.x-h[0],b.y-h[1])<r)||Math.hypot(b.x-mid[0],b.y-mid[1])<r*1.1){
+      streak++;catches++;const pts=1+(streak>=2?streak-1:0);score+=pts;
+      sfx.catch(streak);say(streak>=2?'Caught! +'+pts+' (streak '+streak+')':'Caught! +1');
+      st='caught';celebrate=1.2;b.caught=1;navigator.vibrate&&navigator.vibrate(30);hud();return}
+    // hit the ground or water?
+    const gy=groundAt(b.x);
+    if(b.y>gy||b.x<-60||b.x>W+60||b.y>H+40){
+      streak=0;st='missed';waitT=1;
+      if(b.x<W*.25&&b.y>H*.78){sfx.splash();say('Splash!')}else{sfx.miss();say('Missed!')}
+    }
+  }
+  if(st==='caught'){celebrate-=dt;if(celebrate<=0)nextBall()}
+  if(st==='missed'){waitT-=dt;if(waitT<=0)nextBall()}
+}
+// ground height under x (hill under the big kid, slab under the little kid, low line elsewhere)
+function groundAt(px){
+  const c=catcher,t=thrower;
+  if(Math.abs(px-c.x)<c.s*1.2)return c.y+c.s*.05;
+  if(Math.abs(px-t.x)<t.s*1.6)return t.y+t.s*.1;
+  return H*.82;
+}
+
+// ---------- drawing ----------
+function paper(){
+  x.fillStyle='#f1ece2';x.fillRect(0,0,W,H);x.strokeStyle='#bdb6a8';x.lineWidth=1;
+  for(let y=34;y<H;y+=30){x.beginPath();x.moveTo(W*.04,y);x.lineTo(W,y+3);x.stroke()}
+}
+function scenery(){
+  x.strokeStyle=PEN;x.lineWidth=2;x.lineCap='round';
+  const c=catcher,t=thrower;
+  // hill under the big kid
+  x.beginPath();for(let i=0;i<=24;i++){const u=i/24,px=c.x-c.s*1.3+u*c.s*2.8;x.lineTo(px,c.y+c.s*.08+(1-Math.sin(u*Math.PI))*c.s*.18+j(i)*.5)}x.stroke();
+  // slab under the little kid
+  ln(t.x-t.s*1.7,t.y+t.s*.3,t.x+t.s*1.6,t.y-t.s*.05,70);
+  // wavy water at bottom-left and a dashed line
+  x.lineWidth=2.4;
+  x.beginPath();for(let i=0;i<=30;i++){const px=i/30*W*.26;x.lineTo(px,H*.82+Math.sin(px/18+now/400)*4)}x.stroke();
+  x.lineWidth=1.6;ln(W*.29,H*.82,W*.58,H*.82,80);
+  // wind arrow
+  if(wind){const n=Math.min(1,Math.abs(wind)/(H*.25)),d=Math.sign(wind),cx=W/2,cy=H*.17,l=20+n*50;
+    x.lineWidth=2;ln(cx-d*l/2,cy,cx+d*l/2,cy,90);ln(cx+d*l/2,cy,cx+d*l/2-d*10,cy-7,91);ln(cx+d*l/2,cy,cx+d*l/2-d*10,cy+7,92);
+    x.fillStyle=PEN;x.font='18px "Gochi Hand",cursive';x.textAlign='center';x.fillText('wind',cx,cy+24)}
+}
+function person(px,py,s,armsUp,hp,seed,happy,ballHand){
+  x.strokeStyle=PEN;x.lineWidth=2.2;
+  const bw=s*.5,bh=s*.62,top=py-s*1.05,head=s*.2;
+  const jump=happy?Math.abs(Math.sin(now/120))*s*.12:0;py-=jump;const tp=top-jump;
+  // legs + shoes
+  ln(px-bw*.32,tp+bh,px-bw*.32,py-s*.05,seed);ln(px+bw*.32,tp+bh,px+bw*.32,py-s*.05,seed+1);
+  circ(px-bw*.38,py-s*.03,s*.09,s*.05,seed+2);circ(px+bw*.38,py-s*.03,s*.09,s*.05,seed+3);
+  ln(px-bw*.18,tp+bh,px-bw*.18,py-s*.08,seed+4);ln(px+bw*.18,tp+bh,px+bw*.18,py-s*.08,seed+5);
+  rect(px-bw/2,tp,bw,bh,seed+6);
+  // head + face
+  const hy=tp-head*1.05;circ(px,hy,head,head*1.05,seed+10);
+  x.fillStyle=PEN;x.beginPath();x.arc(px-head*.35,hy-head*.25,1.8,0,7);x.arc(px+head*.3,hy-head*.25,1.8,0,7);x.fill();
+  x.beginPath();x.arc(px,hy+head*.1,head*.45,.2,Math.PI-.2);x.stroke();
+  // arms up with ball-hands
+  for(const [i,sd] of [[0,-1],[1,1]]){
+    const [hx,hy2]=hp[i];ln(px+sd*bw*.45,tp+s*.05,hx,hy2+s*.08,seed+20+i);
+    circ(hx,hy2,s*.065,s*.09,seed+30+i);
+  }
+}
+function drawBall(bx,by,r,rot){
+  x.strokeStyle=RED;x.lineWidth=2.4;circ(bx,by,r,r,99);
+  x.beginPath();x.moveTo(bx+Math.cos(rot)*r,by+Math.sin(rot)*r);x.lineTo(bx-Math.cos(rot)*r,by-Math.sin(rot)*r);x.stroke();
+}
+function draw(){
+  paper();scenery();
+  const c=catcher,t=thrower;
+  person(c.x,c.y,c.s,1,hands(),200,st==='caught',0);
+  // little kid: throwing arm pulls back while aiming
+  const ts=t.s,bw=ts*.5,[hx0,hy0]=handPos();
+  let thx=hx0,thy=hy0;
+  if(st==='aim'&&aim){const p=pull();thx+=p.dx*.25;thy+=p.dy*.25}
+  person(t.x,t.y,ts,1,[[thx,thy],[t.x+ts*.75,t.y-ts*1.55]],300,false,0);
+  // aim line: arrow like in the drawing + a few trajectory dots
+  if(st==='aim'){
+    const r=ts*.16;
+    if(aim){const p=pull(),[vx,vy]=vel(p);
+      x.fillStyle=PEN;let px=hx0,py=hy0,pvx=vx,pvy=vy;const n=Math.max(4,9-Math.floor(catches/2));
+      for(let i=0;i<n;i++){for(let k=0;k<4;k++){const dt=1/60;pvy+=G()*dt;pvx+=wind*dt;px+=pvx*dt;py+=pvy*dt}
+        x.beginPath();x.arc(px,py,2.6-i*.15,0,7);x.fill()}
+    }else{ // hint arrow from the drawing
+      x.strokeStyle=PEN;x.lineWidth=1.8;const a0=[t.x-ts*1.2,t.y-ts*1.3],a1=[t.x-ts*2.8,t.y-ts*2.7];
+      x.beginPath();x.moveTo(...a0);x.quadraticCurveTo(a0[0]-ts*.3,a1[1]+ts*.2,a1[0],a1[1]);x.stroke();
+      ln(a1[0],a1[1],a1[0]+ts*.35,a1[1]-ts*.15,95);ln(a1[0],a1[1],a1[0]+ts*.3,a1[1]+ts*.25,96)}
+    drawBall(thx,thy-r*1.2,r,now/500);
+  }
+  if(b){
+    const r=thrower.s*.16;
+    x.fillStyle='rgba(200,64,46,.25)';for(const [i,p] of trail.entries()){x.beginPath();x.arc(p[0],p[1],r*i/trail.length*.6,0,7);x.fill()}
+    if(b.caught){const hs=hands();drawBall((hs[0][0]+hs[1][0])/2,(hs[0][1]+hs[1][1])/2-r*.6,r,b.rot)}
+    else drawBall(b.x,b.y,r,b.rot);
+  }
+}
+function frame(t){
+  now=t;const dt=Math.min(.04,(t-(last||t))/1000);last=t;boil=Math.floor(t/150)%4;
+  if(st!=='menu'&&st!=='over')step(dt);
+  draw();requestAnimationFrame(frame);
+}
+
+// ---------- input: pull back like a slingshot ----------
+function pull(){const m=S()*.32;let dx=aim.x0-aim.x,dy=aim.y0-aim.y;const l=Math.hypot(dx,dy);if(l>m){dx*=m/l;dy*=m/l}return{dx,dy,p:Math.min(1,l/m)}}
+function vel(p){const vmax=Math.sqrt(1.7*W*G());const m=S()*.32;return[p.dx/m*vmax,p.dy/m*vmax]}
+cv.addEventListener('pointerdown',e=>{audio();if(st!=='aim')return;aim={x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,lp:0};cv.setPointerCapture&&cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!aim)return;aim.x=e.clientX;aim.y=e.clientY;const p=pull().p;if(Math.abs(p-aim.lp)>.12){sfx.stretch(p);aim.lp=p}});
+cv.addEventListener('pointerup',()=>{if(!aim)return;const p=pull();aim=null;if(p.p<.12||st!=='aim')return;const [vx,vy]=vel(p);launch(vx,vy)});
+cv.addEventListener('pointercancel',()=>aim=null);
+go.addEventListener('click',()=>{audio();sfx.start();newGame();ov.classList.add('hide')});
+addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&(st==='menu'||st==='over')){go.click()}});
+
+addEventListener('resize',size);size();setMute(muted);place(true);
+if(best)mm.innerHTML+='<br>Best: '+best;
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

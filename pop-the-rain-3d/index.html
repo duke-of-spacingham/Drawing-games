@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Pop the rain 3D</title>
+<meta name="claude:search" content="A colorful 3D phone game in a sunny cartoon world with green hills, flowers, fluffy clouds and a big sun. Glossy raindrops fall toward a smiling kid with open hands: tap them to pop them, let the spinning red hearts land in the kid's hands, and tap the glowing sun to dry up all the rain. A 3D tap-the-target arcade game made with three.js.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap">
+<style>
+:root{--ink:#1d2a5b;--sky:#7cc8ff}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:linear-gradient(#5fb8ff,#ffe7b3);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:'Fredoka',system-ui,sans-serif;color:var(--ink)}
+canvas{display:block;width:100vw;height:100dvh}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;z-index:2}
+.pill{background:rgba(255,255,255,.85);border-radius:999px;padding:4px 14px;font-size:24px;font-weight:700;box-shadow:0 3px 0 rgba(29,42,91,.18)}
+#lv{color:#e8344a;letter-spacing:1px;font-size:20px}
+#mu{pointer-events:auto;font:inherit;font-size:18px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.85);border:0;border-radius:999px;min-width:64px;min-height:44px;padding:0 12px;box-shadow:0 3px 0 rgba(29,42,91,.18);cursor:pointer}
+#tap{position:fixed;transform:translate(-50%,0);font-weight:700;font-size:20px;color:#fff;background:#ff9f1c;border-radius:999px;padding:2px 12px;pointer-events:none;z-index:2;box-shadow:0 3px 0 #c76f00;animation:bob .6s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translate(-50%,-6px)}}
+.fl{position:fixed;transform:translate(-50%,-50%);font-weight:700;font-size:24px;pointer-events:none;z-index:2;text-shadow:0 2px 0 #fff;animation:fl .7s ease-out forwards}
+@keyframes fl{to{transform:translate(-50%,-180%);opacity:0}}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(255,255,255,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);z-index:3}
+#ov h1{font-size:50px;line-height:1.05;font-weight:700;color:#ff6b35;text-shadow:0 4px 0 #fff}
+#ov p{font-size:19px;max-width:330px;line-height:1.35;font-weight:500}
+#go{font:inherit;font-size:28px;font-weight:700;color:#fff;background:#2ec4b6;border:0;border-radius:999px;padding:10px 42px;min-height:56px;box-shadow:0 5px 0 #1a8a80;cursor:pointer}
+#go:active{transform:translateY(3px);box-shadow:0 2px 0 #1a8a80}
+#go:focus-visible,#mu:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#go:disabled{opacity:.6}
+.hide{display:none!important}
+</style>
+<div id="hud"><span class="pill" id="sc">0</span><button id="mu" aria-label="Sound on or off">♪ on</button><span class="pill" id="lv"></span></div>
+<div id="tap" class="hide">tap me!</div>
+<div id="ov">
+  <h1 id="t">Pop the rain 3D</h1>
+  <p id="m">Tap the raindrops before they reach the kid.<br>Don't tap the hearts! Let them land in the kid's hands.<br>When the sun glows, tap it to dry up all the rain.</p>
+  <button id="go" disabled>Loading…</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const sc=$('sc'),lv=$('lv'),ov=$('ov'),go=$('go'),tt=$('t'),mm=$('m'),mu=$('mu'),tapTag=$('tap');
+let best=0,muted=false;
+try{best=+localStorage.getItem('pop3d-best')||0;muted=localStorage.getItem('pop3d-mute')==='1'}catch(e){}
+
+if(!window.THREE){go.textContent='Could not load 3D';mm.textContent='The 3D engine did not load. Check your connection and reopen the page.'}
+else start3d();
+
+function start3d(){
+const T=THREE;
+// ---------- sound ----------
+let ac=null,master=null,noiseBuf=null;
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=muted?0:.8;master.connect(ac.destination);
+    noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){ac=null}
+}
+function tone(f,dur,type='sine',vol=.3,slide=0,delay=0){
+  if(!ac)return;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.type=type;
+  o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f*slide),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(master);o.start(t);o.stop(t+dur+.02)}
+function noise(dur,from,to,vol){
+  if(!ac)return;const t=ac.currentTime,n=ac.createBufferSource();n.buffer=noiseBuf;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.Q.value=1;f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+dur);
+  const g=ac.createGain();g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(vol,t+.04);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  n.connect(f).connect(g).connect(master);n.start(t);n.stop(t+dur+.02)}
+const sfx={
+  pop:c=>tone(600+Math.min(c,12)*60,.09,'sine',.28,2.2),
+  heart:()=>[659,784,988].forEach((f,i)=>tone(f,.2,'sine',.22,1,i*.07)),
+  broke:()=>tone(400,.3,'triangle',.25,.4),
+  wet:()=>{noise(.25,900,300,.35);tone(180,.25,'sine',.25,.6)},
+  sun:()=>{noise(.9,300,4000,.3);[523,659,784,1047,1319].forEach((f,i)=>tone(f,.25,'triangle',.2,1,i*.06))},
+  ready:()=>tone(1047,.3,'sine',.18,1.5),
+  miss:()=>tone(120,.05,'square',.05),
+  end:()=>[523,440,349,262].forEach((f,i)=>tone(f,.3,'triangle',.25,1,i*.17)),
+  start:()=>[392,523,659].forEach((f,i)=>tone(f,.15,'triangle',.22,1,i*.09))};
+function setMute(m){muted=m;mu.textContent=m?'♪ off':'♪ on';if(master)master.gain.value=m?0:.8;try{localStorage.setItem('pop3d-mute',m?'1':'0')}catch(e){}}
+mu.addEventListener('click',e=>{e.stopPropagation();audio();setMute(!muted)});setMute(muted);
+
+// ---------- renderer, scene, camera ----------
+const R=new T.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio||1,2));
+R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
+document.body.prepend(R.domElement);
+const scene=new T.Scene();
+{const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);
+ gr.addColorStop(0,'#3ea6ff');gr.addColorStop(.55,'#9fd8ff');gr.addColorStop(1,'#ffe3a8');g.fillStyle=gr;g.fillRect(0,0,2,256);
+ const tx=new T.CanvasTexture(c);scene.background=tx}
+scene.fog=new T.Fog(0xbfe4ff,28,75);
+const cam=new T.PerspectiveCamera(50,1,.1,200);
+scene.add(new T.HemisphereLight(0xffffff,0x6fbf4a,.9));
+const sunL=new T.DirectionalLight(0xfff1cc,1.05);sunL.position.set(6,14,8);sunL.castShadow=true;
+sunL.shadow.mapSize.set(1024,1024);Object.assign(sunL.shadow.camera,{left:-8,right:8,top:10,bottom:-6,near:1,far:40});scene.add(sunL);
+
+const M=(c,o={})=>new T.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o));
+function mesh(geo,mat,p,parent=scene,shadow=true){const m=new T.Mesh(geo,mat);if(p)m.position.set(...p);m.castShadow=shadow;m.receiveShadow=true;parent.add(m);return m}
+
+// ground, hills, trees, flowers
+mesh(new T.CircleGeometry(80,48).rotateX(-Math.PI/2),M(0x7ed957,{roughness:.9}),[0,0,0],scene,false);
+[[-9,-14,7,0x5cc04a],[8,-16,9,0x6fd15a],[-2,-22,10,0x4fb33f],[15,-10,6,0x63c84f],[-15,-8,6,0x72d35e]].forEach(([x,z,r,c])=>mesh(new T.SphereGeometry(r,32,16),M(c,{roughness:.9}),[x,-r*.55,z],scene,false));
+function tree(x,z,s){const g=new T.Group();g.position.set(x,0,z);g.scale.setScalar(s);scene.add(g);
+  mesh(new T.CylinderGeometry(.18,.25,1.4,10),M(0x9c6b3c),[0,.7,0],g);
+  [[0,1.9,0,.9],[.5,1.6,.2,.6],[-.45,1.7,-.1,.65]].forEach(([a,b,c,r])=>mesh(new T.SphereGeometry(r,16,12),M(0x3fae49,{roughness:.8}),[a,b,c],g))}
+tree(-4.6,-4,1.1);tree(4.8,-5,1.3);tree(-7,-9,1.5);tree(6.5,-11,1.6);
+const petal=[0xff5d8f,0xffd23f,0xb388ff,0xff9f1c,0xffffff,0x4cc9f0];
+for(let i=0;i<46;i++){const a=Math.random()*Math.PI*2,r=1.8+Math.random()*7,x=Math.cos(a)*r,z=Math.sin(a)*r*.7-1;if(z>3.5)continue;
+  mesh(new T.CylinderGeometry(.02,.02,.35,4),M(0x2f8f3a),[x,.17,z],scene,false);
+  mesh(new T.SphereGeometry(.12,10,8),M(petal[i%petal.length],{roughness:.4}),[x,.38,z],scene,false)}
+
+// clouds (rain comes from here)
+const clouds=[];
+function cloud(x,y,z,s){const g=new T.Group();g.position.set(x,y,z);g.scale.setScalar(s);scene.add(g);
+  [[0,0,0,1],[.9,-.15,0,.75],[-.9,-.2,0,.7],[.4,.45,0,.7],[-.4,.35,.1,.65],[0,-.2,.5,.7]].forEach(([a,b,c,r])=>mesh(new T.SphereGeometry(r,20,14),M(0xffffff,{roughness:1}),[a,b,c],g,false));
+  clouds.push({g,bx:x,ph:Math.random()*6})}
+cloud(-2.2,9,-1.5,1.1);cloud(.2,9.8,-3,.9);cloud(-4.2,8.2,-3,.85);
+
+// sun with rays and a charge ring
+const sunG=new T.Group();sunG.position.set(2.3,9.2,-1.5);scene.add(sunG);
+const sunBall=mesh(new T.SphereGeometry(.75,32,20),new T.MeshBasicMaterial({color:0xffd23f}),null,sunG,false);
+const rays=new T.Group();sunG.add(rays);
+for(let i=0;i<14;i++){const a=i/14*Math.PI*2,c=mesh(new T.ConeGeometry(.12,.55+(i%2)*.3,8),new T.MeshBasicMaterial({color:i%2?0xffb703:0xffd23f}),[Math.cos(a)*1.15,Math.sin(a)*1.15,0],rays,false);c.rotation.z=a-Math.PI/2}
+const halo=mesh(new T.SphereGeometry(1.35,24,16),new T.MeshBasicMaterial({color:0xffe066,transparent:true,opacity:0}),null,sunG,false);
+let ring=null;
+function setRing(f){if(ring){sunG.remove(ring);ring.geometry.dispose()}if(f<=0){ring=null;return}
+  ring=mesh(new T.TorusGeometry(.98,.09,8,40,Math.PI*2*f),new T.MeshBasicMaterial({color:f>=1?0xff6b35:0xff9f1c}),null,sunG,false);ring.rotation.z=Math.PI/2}
+const blast=mesh(new T.SphereGeometry(1,32,20),new T.MeshBasicMaterial({color:0xffd23f,transparent:true,opacity:0,depthWrite:false}),null,sunG,false);
+
+// ---------- the kid ----------
+const kid=new T.Group();kid.position.set(.6,0,1.2);scene.add(kid);
+const skin=M(0xffc999,{roughness:.55}),shirt=M(0xff6b35),shorts=M(0x3a86ff),shoe=M(0xe63946,{roughness:.4}),black=M(0x1d1d2b,{roughness:.3});
+for(const s of [-1,1]){mesh(new T.CylinderGeometry(.1,.1,1,12),skin,[s*.17,.55,0],kid);const sh=mesh(new T.SphereGeometry(.17,16,10),shoe,[s*.17+s*.05,.08,.08],kid);sh.scale.set(1.1,.55,1.5)}
+mesh(new T.CylinderGeometry(.36,.36,.38,20),shorts,[0,1.15,0],kid);
+const body=mesh(new T.CylinderGeometry(.27,.35,1.05,20),shirt,[0,1.82,0],kid);
+mesh(new T.CylinderGeometry(.1,.1,.2,10),skin,[0,2.4,0],kid);
+const headG=new T.Group();headG.position.set(0,2.85,0);kid.add(headG);
+const head=mesh(new T.SphereGeometry(.48,32,24),skin,null,headG);
+const hair=mesh(new T.SphereGeometry(.5,32,16,0,Math.PI*2,0,Math.PI*.42),M(0x6b3e26,{roughness:.8}),[0,.03,-.02],headG);hair.rotation.x=-.25;
+for(const s of [-1,1]){const e=mesh(new T.SphereGeometry(.06,12,10),black,[s*.16,.08,.44],headG,false);e.scale.y=1.6;
+  mesh(new T.SphereGeometry(.07,12,10),M(0xff8fa3,{roughness:.8}),[s*.28,-.1,.38],headG,false)}
+mesh(new T.SphereGeometry(.05,10,8),skin,[0,-.02,.48],headG,false);
+const smile=mesh(new T.TorusGeometry(.15,.03,8,20,Math.PI),black,[0,-.13,.44],headG,false);smile.rotation.z=Math.PI;
+const frown=mesh(new T.TorusGeometry(.13,.03,8,20,Math.PI),black,[0,-.26,.44],headG,false);
+const openM=mesh(new T.SphereGeometry(.11,16,12),M(0xb5172f),[0,-.18,.42],headG,false);openM.scale.set(1.2,.9,.5);
+const arms=[];
+for(const s of [-1,1]){
+  const piv=new T.Group();piv.position.set(s*.3,2.15,0);kid.add(piv);
+  mesh(new T.CylinderGeometry(.075,.075,1.15,10),skin,[0,.575,0],piv);
+  const hand=new T.Group();hand.position.y=1.17;piv.add(hand);
+  mesh(new T.SphereGeometry(.14,14,10),skin,null,hand);
+  for(let f=0;f<4;f++){const fg=new T.Group();fg.rotation.z=(f-1.5)*.38;hand.add(fg);mesh(new T.CylinderGeometry(.035,.03,.32,6),skin,[0,.2,0],fg)}
+  arms.push({piv,s,hand})}
+
+// ---------- pieces that fall ----------
+const dropMat=M(0x1e90ff,{roughness:.08,metalness:.1,emissive:0x0a3d91,emissiveIntensity:.35});
+const wigMat=M(0x9b5de5,{roughness:.08,metalness:.1,emissive:0x3a136b,emissiveIntensity:.35});
+const dropSph=new T.SphereGeometry(.2,20,14),dropCone=new T.ConeGeometry(.195,.38,20,1,true).translate(0,.19,0);
+const hs=new T.Shape();hs.moveTo(25,25);hs.bezierCurveTo(25,25,20,0,0,0);hs.bezierCurveTo(-30,0,-30,35,-30,35);hs.bezierCurveTo(-30,55,-10,77,25,95);hs.bezierCurveTo(60,77,80,55,80,35);hs.bezierCurveTo(80,35,80,0,50,0);hs.bezierCurveTo(35,0,25,25,25,25);
+const heartGeo=new T.ExtrudeGeometry(hs,{depth:22,bevelEnabled:true,bevelSegments:4,bevelSize:6,bevelThickness:6,curveSegments:16});heartGeo.center();heartGeo.rotateZ(Math.PI);heartGeo.scale(.0058,.0058,.0058);
+const heartMat=M(0xff2e63,{roughness:.25,emissive:0x5a0018,emissiveIntensity:.3});
+const UP=new T.Vector3(0,1,0);
+
+// particles
+const pGeo=new T.SphereGeometry(.07,8,6),pMats={};
+const parts=[];
+function burst(pos,color,n=12,speed=3,up=1.5){
+  const mat=pMats[color]||(pMats[color]=new T.MeshBasicMaterial({color}));
+  for(let i=0;i<n;i++){const m=new T.Mesh(pGeo,mat);m.position.copy(pos);scene.add(m);
+    const v=new T.Vector3(Math.random()-.5,Math.random()-.5+up*.3,Math.random()-.5).normalize().multiplyScalar(speed*(.5+Math.random()));
+    parts.push({m,v,life:.6+Math.random()*.3,max:.9})}}
+
+// ---------- game state ----------
+let st='menu',items=[],score=0,lives=5,charge=0,combo=0,comboT=0,el=0,spawn=0,hurt=0,happy=0,blastT=0,lastT=0,now=0;
+const MAXC=15,kidHead=new T.Vector3();
+function hud(){sc.textContent=score;lv.textContent='♥'.repeat(Math.max(0,lives))+'♡'.repeat(Math.max(0,5-lives))}
+function clearItems(){for(const it of items)scene.remove(it.o);items=[]}
+function reset(){clearItems();score=0;lives=5;charge=0;combo=0;el=0;spawn=.6;hurt=0;happy=0;setRing(0);hud()}
+
+function spawnItem(){
+  const isHeart=Math.random()<.11,wig=!isHeart&&el>25&&Math.random()<.35;
+  let o;
+  if(isHeart){o=new T.Mesh(heartGeo,heartMat);o.castShadow=true}
+  else{o=new T.Group();const m=wig?wigMat:dropMat;const a=new T.Mesh(dropSph,m),b=new T.Mesh(dropCone,m);a.castShadow=b.castShadow=true;o.add(a,b)}
+  const src=new T.Vector3(-3.6+Math.random()*3.8,8.6+Math.random()*.6,-1.5+Math.random()*1.5);
+  const tgt=new T.Vector3(kid.position.x+(Math.random()-.5)*1.4,2.7,kid.position.z);
+  const sp=(isHeart?1.5:1.8+Math.min(3.4,el*.11))*(.8+Math.random()*.4);
+  const v=tgt.clone().sub(src).normalize().multiplyScalar(sp);
+  o.position.copy(src);scene.add(o);
+  items.push({k:isHeart?'h':'r',o,v,wig,ph:Math.random()*6,age:0});
+}
+
+function project(v){const p=v.clone().project(cam);return[(p.x+1)/2*innerWidth,(1-p.y)/2*innerHeight]}
+function floatText(txt,pos,color){const [sx,sy]=project(pos);const d=document.createElement('div');d.className='fl';d.textContent=txt;d.style.left=sx+'px';d.style.top=sy+'px';d.style.color=color;document.body.appendChild(d);setTimeout(()=>d.remove(),720)}
+
+function step(dt){
+  el+=dt;
+  spawn-=dt;if(spawn<=0){spawnItem();spawn=Math.max(.32,1.1-el*.022)*(.7+Math.random()*.6);if(el>20&&Math.random()<.25)spawnItem()}
+  comboT-=dt;if(comboT<=0)combo=0;
+  for(const it of items){
+    it.age+=dt;it.o.position.addScaledVector(it.v,dt);
+    if(it.wig)it.o.position.x+=Math.cos(it.age*6+it.ph)*1.2*dt;
+    if(it.k==='r')it.o.quaternion.setFromUnitVectors(UP,it.v.clone().negate().normalize());
+    else{it.o.rotation.y+=dt*2.5;it.o.scale.setScalar(1+Math.sin(it.age*6)*.06)}
+    if(it.o.position.y<=2.75){
+      it.dead=1;scene.remove(it.o);
+      if(it.k==='r'){lives--;hurt=.8;combo=0;sfx.wet();navigator.vibrate&&navigator.vibrate(60);burst(it.o.position,0x4cc9f0,16,2.5,2);if(lives<=0){hud();end();return}}
+      else{lives=Math.min(5,lives+1);score+=3;happy=1.2;sfx.heart();burst(it.o.position,0xff5d8f,18,2.5,3);floatText('+3 ♥',it.o.position,'#e8344a')}
+      hud();
+    }
+  }
+  items=items.filter(i=>!i.dead);
+}
+
+function tap(px,py){
+  if(st!=='play')return;
+  const [sx,sy]=project(sunG.position);
+  if(charge>=MAXC&&Math.hypot(px-sx,py-sy)<Math.max(70,innerWidth*.14)){
+    charge=0;setRing(0);blastT=.9;sfx.sun();
+    for(const it of items)if(it.k==='r'){it.dead=1;scene.remove(it.o);score+=1;burst(it.o.position,0xffd23f,8,1.5,3)}
+    items=items.filter(i=>!i.dead);hud();return}
+  let hit=null,bd=Math.max(40,Math.min(innerWidth,innerHeight)*.08);
+  for(const it of items){const [ix,iy]=project(it.o.position);const d=Math.hypot(ix-px,iy-py);if(d<bd){bd=d;hit=it}}
+  if(!hit){sfx.miss();return}
+  hit.dead=1;scene.remove(hit.o);items=items.filter(i=>!i.dead);
+  if(hit.k==='r'){
+    combo++;comboT=1.2;const pts=1+Math.floor(combo/5);score+=pts;
+    const was=charge;charge=Math.min(MAXC,charge+1);setRing(charge/MAXC);if(was<MAXC&&charge===MAXC)sfx.ready();
+    sfx.pop(combo);burst(hit.o.position,hit.wig?0xc77dff:0x4cc9f0,12,3);
+    if(combo>=5&&combo%5===0)floatText('combo x'+combo,hit.o.position,'#ff6b35');
+  }else{sfx.broke();burst(hit.o.position,0xff2e63,20,3.5);combo=0;floatText('oops!',hit.o.position,'#e8344a')}
+  hud();
+}
+
+function end(){
+  st='over';sfx.end();
+  if(score>best){best=score;try{localStorage.setItem('pop3d-best',best)}catch(e){}}
+  tt.textContent='All wet!';mm.innerHTML='Score: '+score+'<br>Best: '+best;go.textContent='Again';ov.classList.remove('hide')}
+
+// ---------- frame ----------
+function fit(){
+  const w=innerWidth,h=innerHeight,a=w/h;R.setSize(w,h,false);cam.aspect=a;
+  const t=Math.tan(T.MathUtils.degToRad(cam.fov/2));
+  const d=Math.max(11.5/2/t,8/2/(t*a));
+  cam.position.set(0,5.6,d+1.2);cam.lookAt(0,4.6,0);cam.updateProjectionMatrix();
+}
+addEventListener('resize',fit);fit();
+
+function frame(t){
+  now=t/1000;const dt=Math.min(.04,now-(lastT||now));lastT=now;
+  if(st==='play')step(dt);
+  hurt-=dt;happy-=dt;blastT-=dt;
+  // kid animation
+  const jump=happy>0?Math.abs(Math.sin(now*9))*.35:0;
+  kid.position.y=jump;kid.rotation.y=Math.sin(now*.8)*.15+(hurt>0?Math.sin(now*40)*.08:0);
+  headG.rotation.z=Math.sin(now*1.3)*.06;
+  for(const a of arms)a.piv.rotation.z=a.s*-(.85+Math.sin(now*2+a.s)*.12+(happy>0?.35:0));
+  head.material.emissive.setRGB(0,hurt>0?.1:0,hurt>0?.35:0);
+  const mood=hurt>0||lives<=1?'sad':happy>0||lives>=4?'open':'smile';
+  smile.visible=mood!=='sad';frown.visible=mood==='sad';openM.visible=mood==='open';
+  // sun
+  const full=charge>=MAXC;rays.rotation.z+=dt*(full?1.6:.3);
+  sunG.scale.setScalar(full?1+Math.sin(now*7)*.07:1);halo.material.opacity=full?.25+Math.sin(now*7)*.1:0;
+  if(blastT>0){const k=1-blastT/.9;blast.scale.setScalar(1+k*22);blast.material.opacity=.45*(1-k)}else blast.material.opacity=0;
+  if(full&&st==='play'){const [sx,sy]=project(sunG.position);tapTag.style.left=sx+'px';tapTag.style.top=(sy+innerWidth*.12)+'px';tapTag.classList.remove('hide')}else tapTag.classList.add('hide');
+  for(const c of clouds)c.g.position.x=c.bx+Math.sin(now*.3+c.ph)*.4;
+  // particles
+  for(const p of parts){p.life-=dt;p.v.y-=6*dt;p.m.position.addScaledVector(p.v,dt);p.m.scale.setScalar(Math.max(.01,p.life/p.max))}
+  for(let i=parts.length-1;i>=0;i--)if(parts[i].life<=0){scene.remove(parts[i].m);parts.splice(i,1)}
+  R.render(scene,cam);requestAnimationFrame(frame);
+}
+
+R.domElement.addEventListener('pointerdown',e=>{audio();tap(e.clientX,e.clientY)});
+go.addEventListener('click',()=>{audio();sfx.start();reset();st='play';ov.classList.add('hide')});
+addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&st!=='play')go.click()});
+hud();if(best)mm.innerHTML+='<br>Best: '+best;
+go.disabled=false;go.textContent='Play';
+requestAnimationFrame(frame);
+}
+}
+</script>
+</body>
+</html>

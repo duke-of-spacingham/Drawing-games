@@ -1,0 +1,12 @@
+# Drawing games
+
+Four small phone games made from children's drawings. Each one is a single HTML file and runs in any browser.
+
+| Game | How to play |
+|---|---|
+| [Rain boat](rain-boat/) | Drag to move along the boat. Your cross hands push the rain away, tap to swing them over your head, and catch the little suns. |
+| [Throw and catch](throw-and-catch/) | Pull back and let go to throw the ball into the big kid's hands. 10 balls a round, with wind later on. |
+| [Pop the rain](pop-the-rain/) | Tap raindrops before they reach the kid, let hearts fall into their hands, and tap the sun when it glows. |
+| [Pop the rain 3D](pop-the-rain-3d/) | A colorful 3D version of Pop the rain (needs internet to load three.js). |
+
+To play them online, turn on GitHub Pages in the repository settings (Settings → Pages → deploy from the main branch).

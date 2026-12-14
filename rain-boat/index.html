@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Rain boat</title>
+<meta name="claude:search" content="A phone game drawn in blue pen on lined notebook paper, with sound. A stick figure stands on a long boat under a big sun while scribbled rain pours down. Drag to move, use the cross-shaped hands to push raindrops away, tap to swing them up over the head, and catch little suns. An endless doodle-style arcade dodge game.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap">
+<style>
+:root{--paper:#f4ede0;--pen:#2747b8;--line:#c9c2b4}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--paper);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:'Gochi Hand',cursive,system-ui;color:var(--pen)}
+canvas{display:block;width:100vw;height:100dvh}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:16px;right:16px;display:flex;justify-content:space-between;font-size:28px;pointer-events:none}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(244,237,224,.82)}
+#ov h1{font-size:54px;line-height:1.05;font-weight:400}
+#ov p{font-size:22px;max-width:320px;line-height:1.3}
+#go{font:inherit;font-size:30px;color:var(--pen);background:none;border:3px solid var(--pen);border-radius:18px 10px 16px 12px;padding:8px 34px;min-height:56px;cursor:pointer}
+#go:focus-visible{outline:3px dashed var(--pen);outline-offset:4px}
+.hide{display:none!important}
+#mu{pointer-events:auto;font:inherit;font-size:22px;color:var(--pen);background:none;border:2px solid var(--pen);border-radius:14px 8px 12px 9px;min-width:64px;min-height:44px;padding:0 10px;cursor:pointer}
+</style>
+<canvas id="c"></canvas>
+<div id="hud"><span id="sc">0</span><button id="mu" aria-label="Sound on or off">♪ on</button><span id="lv"></span></div>
+<div id="ov">
+  <h1 id="t">Rain boat</h1>
+  <p id="m">Slide your finger to move.<br>Your cross hands push the rain away.<br>Tap to swing them up over your head!<br>Catch the little suns.</p>
+  <button id="go">Play</button>
+</div>
+<script>
+{
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const sc=document.getElementById('sc'),lv=document.getElementById('lv'),ov=document.getElementById('ov'),go=document.getElementById('go'),tt=document.getElementById('t'),mm=document.getElementById('m'),mu=document.getElementById('mu');
+const PEN='#2747b8',GOLD='#e3a300';
+let W,H,D,best=0,muted=false;
+try{best=+localStorage.getItem('rainboat-best')||0;muted=localStorage.getItem('rainboat-mute')==='1'}catch(e){}
+function size(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;x.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',size);size();
+
+// ---------- sound (all synthesized, starts on first tap) ----------
+let ac=null,master=null,rainGain=null,noiseBuf=null;
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  try{
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    master=ac.createGain();master.gain.value=muted?0:.8;master.connect(ac.destination);
+    noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+    const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    // soft rain hiss in the background
+    const n=ac.createBufferSource();n.buffer=noiseBuf;n.loop=true;
+    const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=2500;f.Q.value=.6;
+    rainGain=ac.createGain();rainGain.gain.value=0;
+    n.connect(f).connect(rainGain).connect(master);n.start();
+  }catch(e){ac=null}
+}
+function tone(freq,dur,type='sine',vol=.3,slide=0,delay=0){
+  if(!ac)return;const t=ac.currentTime+delay;
+  const o=ac.createOscillator(),g=ac.createGain();o.type=type;
+  o.frequency.setValueAtTime(freq,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,freq*slide),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(master);o.start(t);o.stop(t+dur+.02);
+}
+function whoosh(){
+  if(!ac)return;const t=ac.currentTime;
+  const n=ac.createBufferSource();n.buffer=noiseBuf;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.Q.value=1.2;
+  f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(2400,t+.25);
+  const g=ac.createGain();g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(.35,t+.06);g.gain.exponentialRampToValueAtTime(.001,t+.3);
+  n.connect(f).connect(g).connect(master);n.start(t);n.stop(t+.32);
+}
+const sfx={
+  push:()=>tone(500+Math.random()*400,.12,'triangle',.22,1.8),
+  sun:()=>{tone(880,.15,'sine',.25);tone(1320,.25,'sine',.25,0,.09)},
+  hurt:()=>{tone(160,.3,'square',.18,.5);tone(110,.35,'sawtooth',.12,.6,.04)},
+  over:()=>[523,440,349,262].forEach((f,i)=>tone(f,.3,'triangle',.25,1,i*.18)),
+  start:()=>[392,523,659].forEach((f,i)=>tone(f,.15,'triangle',.22,1,i*.09)),
+  swat:whoosh
+};
+function setMute(m){muted=m;mu.textContent=m?'♪ off':'♪ on';if(master)master.gain.value=m?0:.8;try{localStorage.setItem('rainboat-mute',m?'1':'0')}catch(e){}}
+mu.addEventListener('click',e=>{e.stopPropagation();audio();setMute(!muted)});
+setMute(muted);
+
+// ---------- wobbly "boiling" pen lines ----------
+let boil=0;
+const j=(s)=>Math.sin(s*12.9898+boil*78.233)*43758.5453%1*1.6;
+function ln(a,b,c,d,s=1){x.beginPath();x.moveTo(a+j(s),b+j(s+1));x.quadraticCurveTo((a+c)/2+j(s+2)*1.5,(b+d)/2+j(s+3)*1.5,c+j(s+4),d+j(s+5));x.stroke()}
+function circ(cx,cy,r,s=1){x.beginPath();for(let i=0;i<=22;i++){const a=i/22*Math.PI*2+.2,rr=r+j(s+i)*1.2;x.lineTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr*.95)}x.stroke()}
+
+// ---------- game state ----------
+let st='menu',p,drops,score,lives,t0,last,spawn,sunSpawn,hurt,shake,swat=0,raise=0,swatCool=0,now=0,pops=[];
+function reset(){p={x:W*.7,tx:W*.7};drops=[];pops=[];score=0;lives=3;t0=performance.now();spawn=0;sunSpawn=2;hurt=0;shake=0;swat=0;raise=0;hud()}
+function hud(){sc.textContent=Math.floor(score);lv.textContent='♥'.repeat(Math.max(0,lives))}
+
+const boatY=()=>H*.8, bx1=()=>W*.06, bx2=()=>W*.94, ph=()=>Math.min(H*.17,150);
+function sunPos(){return{x:W*.78,y:H*.2,r:Math.min(W,H)*.08}}
+
+// body + hand positions, shared by drawing and collisions
+function geo(){
+  const g=ph(),fx=p.x,fy=boatY()-Math.sin(now/700)*2,hr=g*.14,hy=fy-g+hr,nb=hy+hr,ay=nb+g*.12;
+  const wave=Math.sin(now/300)*g*.05*(1-raise);
+  const lerp=(a,b)=>a+(b-a)*raise;
+  // arms out to the sides normally, swung up over the head while swatting
+  const L=[lerp(fx-g*.6,fx-g*.3),lerp(ay+g*.06+wave,hy-hr*2.3)];
+  const R=[lerp(fx+g*.42,fx+g*.3),lerp(ay+g*.06-wave,hy-hr*2.3)];
+  const LC=[L[0]+g*.08*(1-raise),L[1]];
+  return{g,fx,fy,hr,hy,nb,ay,L,R,LC,RC:R};
+}
+
+function addDrop(level){
+  const fromCloud=Math.random()<.8;
+  drops.push({k:'r',x:fromCloud?Math.random()*W*.85:Math.random()*W,y:-20,vx:30+Math.random()*40+level*6,vy:180+Math.random()*120+level*28,len:10+Math.random()*16,s:Math.random()*99})
+}
+function addSun(){const s=sunPos();drops.push({k:'s',x:s.x,y:s.y,vx:(Math.random()-.75)*140,vy:-60,s:Math.random()*99})}
+
+function step(dt,el){
+  const level=el/8;
+  spawn-=dt;if(spawn<=0){addDrop(level);spawn=Math.max(.07,.5-level*.035)*(.6+Math.random()*.8)}
+  sunSpawn-=dt;if(sunSpawn<=0){addSun();sunSpawn=2+Math.random()*2.5}
+  p.x+=(p.tx-p.x)*Math.min(1,dt*12);
+  p.x=Math.max(bx1()+40,Math.min(bx2()-40,p.x));
+  swat-=dt;swatCool-=dt;
+  raise+=((swat>0?1:0)-raise)*Math.min(1,dt*(swat>0?22:9));
+  score+=dt;
+  const G=geo(),top=G.hy-G.hr,handR=G.g*(.15+raise*.08);
+  let pushed=0;
+  for(const d of drops){
+    if(d.k==='s'||d.k==='b')d.vy+=(d.k==='b'?600:160)*dt;
+    d.x+=d.vx*dt;d.y+=d.vy*dt;
+    if(d.dead)continue;
+    if(d.k==='r'){
+      // cross hands push rain away
+      for(const h of [G.LC,G.RC]){
+        if(Math.hypot(d.x-h[0],d.y-h[1])<handR){
+          const dir=Math.sign(d.x-G.fx)||1;
+          d.k='b';d.vx=dir*(220+Math.random()*180);d.vy=-(220+Math.random()*160);
+          pops.push({x:d.x,y:d.y,t:.3});score+=1;pushed++;break;
+        }
+      }
+    }
+    const r=d.k==='s'?16:4;
+    if(d.k!=='b'&&d.y>top-r&&d.y<boatY()&&Math.abs(d.x-G.fx)<G.g*.2+r){
+      if(d.k==='s'){d.dead=1;score+=5;pops.push({x:d.x,y:d.y,t:.4,gold:1});sfx.sun()}
+      else{d.dead=1;if(hurt<=0){lives--;hurt=1.2;shake=.3;sfx.hurt();navigator.vibrate&&navigator.vibrate(80);if(lives<=0){end();return}}}
+    }
+    if(d.y>boatY()+10&&d.k!=='b')d.dead=1;
+    if(d.k==='b'&&(d.y>H+30||d.x<-30||d.x>W+30))d.dead=1;
+  }
+  if(pushed)sfx.push();
+  drops=drops.filter(d=>!d.dead);
+  pops=pops.filter(q=>(q.t-=dt)>0);
+  if(rainGain)rainGain.gain.value=Math.min(.12,.03+level*.01);
+  hurt-=dt;shake-=dt;hud();
+}
+
+function doSwat(){
+  if(st!=='play'||swatCool>0)return;
+  swat=.4;swatCool=.55;sfx.swat();
+}
+
+function end(){
+  st='over';const s=Math.floor(score);
+  if(rainGain)rainGain.gain.value=0;
+  sfx.over();
+  if(s>best){best=s;try{localStorage.setItem('rainboat-best',best)}catch(e){}}
+  tt.textContent='Splash!';mm.innerHTML='Score: '+s+'<br>Best: '+best;go.textContent='Again';ov.classList.remove('hide')
+}
+
+// ---------- drawing ----------
+function paper(){
+  x.fillStyle='#f4ede0';x.fillRect(0,0,W,H);
+  x.strokeStyle='#cfc8ba';x.lineWidth=1;
+  for(let y=40;y<H;y+=34){x.beginPath();x.moveTo(0,y);x.lineTo(W,y+4);x.stroke()}
+}
+function sun(){
+  const s=sunPos();x.strokeStyle=PEN;x.lineWidth=2.4;
+  circ(s.x,s.y,s.r,3);
+  const n=16,rot=now/6000;
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2+rot,l=s.r*(1.1+(i%3)*.35);
+    ln(s.x+Math.cos(a)*s.r*.75,s.y+Math.sin(a)*s.r*.75,s.x+Math.cos(a)*(s.r+l),s.y+Math.sin(a)*(s.r+l),i*7)}
+}
+function sky(){
+  x.strokeStyle=PEN;x.lineWidth=2.6;x.lineCap='round';
+  for(let i=0;i<26;i++){const a=(i*137.5)%360*Math.PI/180,r=(i*37%100)/100;
+    const cx=W*.32+Math.cos(a)*W*.22*r,cy=H*.17+Math.sin(a)*H*.08*r;
+    ln(cx,cy,cx+5+(i%4)*3,cy-4-(i%3)*3,i)}
+}
+function hills(){x.strokeStyle=PEN;x.lineWidth=2.2;
+  const y=boatY()-ph()-H*.05;x.beginPath();
+  for(let i=0;i<=40;i++){const xx=W*.35+i/40*W*.5;x.lineTo(xx,y-Math.abs(Math.sin(i/40*Math.PI*2.4))*H*.035+j(i))}x.stroke()}
+function boat(){
+  const y=boatY(),a=bx1(),b=bx2(),tilt=Math.sin(now/700)*4;
+  x.strokeStyle=PEN;x.lineWidth=2.6;
+  x.beginPath();x.moveTo(a,y+tilt);x.lineTo(b,y-tilt);x.lineTo(b-8,y+H*.06-tilt);x.lineTo(a+12,y+H*.09+tilt);x.closePath();x.stroke();
+  ln(a+18,y+4+tilt,a+18,y+H*.085+tilt,5);
+  const bxL=b-W*.16;ln(bxL,y-tilt*.6,bxL+6,y+H*.06-tilt,9);ln(bxL,y,b-10,y+H*.055,11);ln(b-14,y-2,bxL+8,y+H*.055,13);
+  for(let i=0;i<5;i++){const wx=a+W*.12+i*W*.13,wy=y+H*.035+Math.sin(now/500+i)*3;
+    x.beginPath();x.moveTo(wx,wy);x.bezierCurveTo(wx+W*.04,wy-14,wx+W*.06,wy+12,wx+W*.1,wy-2);x.stroke()}
+  circ(a+W*.12,y+H*.05,H*.022,20);
+  x.lineWidth=2;
+  for(let r=0;r<3;r++){x.beginPath();const wy=y+H*.11+r*H*.035;
+    for(let i=0;i<=60;i++){const xx=i/60*W;x.lineTo(xx,wy+Math.sin(xx/30+now/400+r)*4)}x.stroke()}
+}
+function kid(){
+  if(hurt>0&&Math.floor(now/90)%2)return;
+  const G=geo(),{g,fx,fy,hr,hy,nb,ay,L,R,LC,RC}=G;
+  x.strokeStyle=PEN;x.lineWidth=2.6;
+  const walk=Math.sin(now/120)*(Math.abs(p.tx-p.x)>4?5:0);
+  circ(fx,hy,hr,30);
+  ln(fx-hr*.5,hy-hr*.8,fx-hr*1.1,hy-hr*2,31);ln(fx+hr*.4,hy-hr*.9,fx+hr*1.3,hy-hr*1.6,32);
+  ln(fx-hr*.35,hy-hr*.4,fx-hr*.35,hy,33);ln(fx+hr*.3,hy-hr*.4,fx+hr*.3,hy,34);
+  hurt>0?circ(fx,hy+hr*.45,hr*.18,35):ln(fx-hr*.4,hy+hr*.35,fx+hr*.4,hy+hr*.35,35);
+  const bb=fy-g*.28;
+  ln(fx,nb,fx-g*.1,bb,36);ln(fx,nb,fx+g*.12,bb,37);ln(fx-g*.1,bb,fx+g*.12,bb,38);
+  ln(fx-g*.04,bb,fx-g*.06-walk,fy,39);ln(fx-g*.06-walk,fy,fx-g*.18-walk,fy,40);
+  ln(fx+g*.06,bb,fx+g*.06+walk,fy,41);ln(fx+g*.06+walk,fy,fx+g*.17+walk,fy,42);
+  ln(fx-g*.03,ay,L[0],L[1],43);ln(fx+g*.03,ay,R[0],R[1],44);
+  // cross hands
+  const cs=g*(.1+raise*.03);
+  for(const [h,s] of [[LC,45],[RC,47]]){ln(h[0],h[1]-cs,h[0],h[1]+cs,s);ln(h[0]-cs*.8,h[1],h[0]+cs*.8,h[1],s+1)}
+}
+function dropsDraw(){
+  x.lineCap='round';
+  for(const d of drops){
+    if(d.k!=='s'){x.strokeStyle=PEN;x.lineWidth=2.6;const n=Math.hypot(d.vx,d.vy)||1;
+      ln(d.x,d.y,d.x-d.vx/n*d.len,d.y-d.vy/n*d.len,d.s)}
+    else{x.strokeStyle=GOLD;x.lineWidth=2.4;circ(d.x,d.y,9,d.s);
+      for(let i=0;i<8;i++){const a=i/8*Math.PI*2;ln(d.x+Math.cos(a)*12,d.y+Math.sin(a)*12,d.x+Math.cos(a)*18,d.y+Math.sin(a)*18,d.s+i)}}
+  }
+  // little splash marks where rain got pushed or a sun was caught
+  for(const q of pops){x.strokeStyle=q.gold?GOLD:PEN;x.lineWidth=2;const r=(q.gold?.4:.3)-q.t;
+    for(let i=0;i<6;i++){const a=i/6*Math.PI*2;ln(q.x+Math.cos(a)*(6+r*60),q.y+Math.sin(a)*(6+r*60),q.x+Math.cos(a)*(12+r*80),q.y+Math.sin(a)*(12+r*80),i)}}
+}
+
+function frame(t){
+  now=t;
+  const dt=Math.min(.05,(t-(last||t))/1000);last=t;
+  boil=Math.floor(t/140)%4;
+  if(st==='play')step(dt,(t-t0)/1000);
+  x.save();
+  if(shake>0)x.translate((Math.random()-.5)*10,(Math.random()-.5)*10);
+  paper();sky();sun();hills();boat();
+  if(p)kid();
+  if(st!=='menu')dropsDraw();
+  x.restore();
+  requestAnimationFrame(frame);
+}
+
+function start(){audio();reset();st='play';ov.classList.add('hide');last=0;sfx.start()}
+go.addEventListener('click',start);
+
+// drag = move, quick tap = swing the cross hands up
+let down=null;
+cv.addEventListener('pointerdown',e=>{audio();down={x:e.clientX,y:e.clientY,t:performance.now(),moved:false,px:p?p.tx:0}});
+cv.addEventListener('pointermove',e=>{
+  if(!down||!p)return;
+  const dx=e.clientX-down.x;
+  if(Math.abs(dx)>10||Math.abs(e.clientY-down.y)>10)down.moved=true;
+  if(down.moved)p.tx=down.px+dx*1.3;
+});
+const up=e=>{if(down&&!down.moved&&performance.now()-down.t<300)doSwat();down=null};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',()=>down=null);
+addEventListener('keydown',e=>{
+  if(!p)return;
+  if(e.key==='ArrowLeft')p.tx=p.x-60;
+  if(e.key==='ArrowRight')p.tx=p.x+60;
+  if(e.key==='ArrowUp'||e.key===' '){if(st==='play')doSwat();else if(e.key===' ')start()}
+  if(e.key==='Enter'&&st!=='play')start();
+});
+
+p={x:W*.7,tx:W*.7};lives=3;hud();
+if(best)mm.innerHTML+='<br>Best: '+best;
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
