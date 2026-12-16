@@ -1,7 +1,7 @@
 /* Google Analytics with a consent banner, shared by every page.
    Analytics only loads after the visitor taps "אישור". The choice is kept in this browser. */
 (function () {
-  var ID = 'G-BVH445KF03', KEY = 'dg-analytics-consent';
+  var ID = 'G-VHTY51YN4T', KEY = 'dg-analytics-consent';
 
   function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function set(v) { try { localStorage.setItem(KEY, v); } catch (e) {} }
