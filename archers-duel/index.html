@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Archers' Duel</title>
+<meta name="claude:search" content="A side-view archery duel game played in the browser. Two archers face each other across a stone wall on a palace lawn; you jump above the wall to get a clear shot at the computer archer, who does the same. The first archer hit three times loses. Works with mouse and keyboard or touch buttons on a phone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Lora:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fc4e8;font:16px/1.5 Lora,Georgia,serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block;width:100vw;height:100vh}
+canvas.mouse{cursor:crosshair}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(18,32,20,.38);z-index:10;padding:16px}
+.ov.hide{display:none}
+.panel{background:#fbf6e9;border:3px solid #6b4f2a;border-radius:16px;padding:22px 26px 24px;width:min(500px,100%);max-height:100%;overflow:auto;text-align:center;color:#2f2212;box-shadow:0 14px 40px rgba(0,0,0,.35)}
+h1{font:700 clamp(26px,6vw,40px)/1.05 Cinzel,Georgia,serif;margin:0 0 8px;color:#4a3216}
+.panel p{margin:6px 0}
+.keys{font-size:14px;color:#5a4630;margin:12px 0}
+.keys b{display:inline-block;background:#efe3c8;border:1px solid #b89b6b;border-radius:5px;padding:0 6px;font-weight:600}
+.diff{display:flex;gap:8px;justify-content:center;margin:14px 0 4px;flex-wrap:wrap}
+.diff button,.go{font:600 16px Lora,Georgia,serif;border-radius:10px;cursor:pointer;min-height:44px}
+.diff button{background:#fff;border:2px solid #6b4f2a;color:#4a3216;padding:6px 16px}
+.diff button.sel{background:#6b4f2a;color:#fff}
+.go{margin-top:14px;background:#2f6fb8;color:#fff;border:0;padding:10px 34px;font-size:19px;box-shadow:0 3px 0 #1d4a80}
+.go:focus-visible,.diff button:focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+#touch{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:flex-end;padding:10px 14px calc(10px + env(safe-area-inset-bottom));pointer-events:none;z-index:5}
+#touch .g{display:flex;gap:12px;pointer-events:auto}
+.tb{width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.85);color:#fff;font:700 15px Lora,Georgia,serif;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 3px rgba(0,0,0,.6);touch-action:none}
+.tb.on{background:rgba(255,255,255,.6)}
+.tb svg{width:26px;height:26px;fill:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+#top{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:8px}
+#top button{background:rgba(255,255,255,.55);border:1px solid rgba(80,60,30,.4);border-radius:20px;padding:4px 12px;font:600 13px Lora,Georgia,serif;color:#3a2a14;cursor:pointer;min-height:32px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="top"><button id="mouse" type="button">Mouse aim: off</button><button id="mute" type="button">Sound: on</button></div>
+
+<div id="touch">
+  <div class="g">
+    <div class="tb" id="bL"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8z"/></svg></div>
+    <div class="tb" id="bR"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8z"/></svg></div>
+  </div>
+  <div class="g">
+    <div class="tb" id="bU"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8z"/></svg></div>
+    <div class="tb" id="bD"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8z"/></svg></div>
+    <div class="tb" id="bJ">Jump</div>
+    <div class="tb" id="bS">Shoot</div>
+  </div>
+</div>
+
+<div class="ov" id="ov">
+  <div class="panel">
+    <h1 id="ovTitle">Archers' Duel</h1>
+    <p id="ovText">A wall stands between you and the enemy archer. Jump above it to get a clear shot. The first archer hit <b>3 times</b> loses.</p>
+    <div class="keys" id="keys"></div>
+    <div class="diff" id="diff">
+      <button type="button" data-d="easy">Easy</button>
+      <button type="button" data-d="normal" class="sel">Normal</button>
+      <button type="button" data-d="hard">Hard</button>
+    </div>
+    <button class="go" id="go" type="button">Start duel</button>
+  </div>
+</div>
+
+<script>
+{
+// ---------- constants (world units) ----------
+const W = 1000, H = 560, GY = 470;               // ground line
+const WALL = { x: 486, w: 28, top: GY - 150 };  // wall is 150 tall
+const GRAV = 900, JUMP_V = Math.sqrt(2 * GRAV * 150); // feet rise 150 -> bow ~45 above wall top
+const MOVE = 230, ARROW_SPEED = 1250, ARROW_LEN = 34, MAX_HITS = 3;
+const DIFF = {
+  easy:   { react: .45, noise: .08,  cd: 1.4,  aim: .16, lead: 0, jumpRate: .3,  follow: .6 },
+  normal: { react: .28, noise: .04,  cd: 1.0,  aim: .1,  lead: 1, jumpRate: .42, follow: .85 },
+  hard:   { react: .15, noise: .02,  cd: .7,   aim: .05, lead: 1, jumpRate: .55, follow: .95 }
+};
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+
+// ---------- canvas ----------
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+let dpr = 1, scale = 1, offX = 0, offY = 0, bg = null;
+function setWorld(c) { c.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offX, dpr * offY); }
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = innerWidth, h = innerHeight;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  scale = Math.min(w / W, h / H);
+  offX = (w - W * scale) / 2; offY = (h - H * scale) / 2;
+  buildBg();
+}
+
+// ---------- seeded random for scenery ----------
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- static background: sky, hills, palace, lawn, wall ----------
+function buildBg() {
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+  const c = bg.getContext('2d'); setWorld(c);
+  const HOR = 332;
+  // sky
+  let g = c.createLinearGradient(0, -300, 0, HOR);
+  g.addColorStop(0, '#4f9ad8'); g.addColorStop(.7, '#a6d3f1'); g.addColorStop(1, '#e8f3f2');
+  c.fillStyle = g; c.fillRect(-3000, -3000, 7000, 3000 + HOR);
+  // sun
+  const sg = c.createRadialGradient(140, 80, 0, 140, 80, 130);
+  sg.addColorStop(0, 'rgba(255,252,230,1)'); sg.addColorStop(.18, 'rgba(255,245,200,.95)'); sg.addColorStop(1, 'rgba(255,240,190,0)');
+  c.fillStyle = sg; c.fillRect(0, -60, 280, 280);
+  // far hills
+  hill(c, HOR + 4, 46, '#b9d0cb', 1.3, .0032);
+  hill(c, HOR + 4, 26, '#a5c3b0', 4.1, .0057);
+  // palace
+  palace(c, 705, HOR + 2);
+  // haze over horizon
+  g = c.createLinearGradient(0, HOR - 90, 0, HOR + 4);
+  g.addColorStop(0, 'rgba(230,242,245,0)'); g.addColorStop(1, 'rgba(230,242,245,.45)');
+  c.fillStyle = g; c.fillRect(-3000, HOR - 90, 7000, 94);
+  // distant tree line
+  const r = rng(7);
+  for (let x = -400; x < 1400; x += 9 + r() * 10) {
+    if (x > 560 && x < 850 && r() < .75) continue; // keep palace visible
+    const h = 8 + r() * 16, w = 8 + r() * 9;
+    c.fillStyle = r() < .5 ? '#6f9a78' : '#7ea883';
+    c.beginPath(); c.ellipse(x, HOR + 2 - h / 2, w, h / 2 + 2, 0, 0, Math.PI * 2); c.fill();
+  }
+  // lawn
+  g = c.createLinearGradient(0, HOR, 0, H + 40);
+  g.addColorStop(0, '#a9cf72'); g.addColorStop(.5, '#7fb94b'); g.addColorStop(1, '#56982f');
+  c.fillStyle = g; c.fillRect(-3000, HOR, 7000, 3000);
+  // mowing stripes with perspective
+  const N = 14;
+  for (let k = 0; k < N; k++) {
+    const y0 = HOR + Math.pow(k / N, 1.8) * (H + 60 - HOR), y1 = HOR + Math.pow((k + 1) / N, 1.8) * (H + 60 - HOR);
+    c.fillStyle = k % 2 ? 'rgba(255,255,255,.07)' : 'rgba(0,40,0,.045)';
+    c.fillRect(-3000, y0, 7000, y1 - y0);
+  }
+  // gravel path to the palace
+  c.fillStyle = 'rgba(232,220,190,.55)';
+  c.beginPath(); c.moveTo(695, HOR + 3); c.lineTo(715, HOR + 3); c.lineTo(1150, H + 60); c.lineTo(980, H + 60); c.closePath(); c.fill();
+  // midground topiary & hedges
+  const tr = rng(21);
+  [[90, 372, 1], [250, 366, .8], [380, 380, 1.1], [610, 368, .8], [840, 376, 1], [960, 366, .8]].forEach(([x, y, s]) => topiary(c, x, y, s, tr));
+  c.fillStyle = '#4f8a3a';
+  roundRect(c, -60, 396, 300, 16, 8); c.fill();
+  roundRect(c, 900, 398, 200, 16, 8); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.12)';
+  roundRect(c, -60, 396, 300, 5, 3); c.fill(); roundRect(c, 900, 398, 200, 5, 3); c.fill();
+  // foreground grass tufts & flowers
+  const fr = rng(99);
+  for (let i = 0; i < 160; i++) {
+    const x = fr() * 1100 - 50, y = GY + 6 + fr() * 110;
+    if (Math.abs(x - 500) < 30 && y < GY + 20) continue;
+    c.strokeStyle = 'rgba(40,90,20,.5)'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x - 2, y - 6); c.moveTo(x, y); c.lineTo(x + 2, y - 7); c.stroke();
+    if (fr() < .35) { c.fillStyle = ['#fff', '#ffd84a', '#f6a6c8', '#fff7d0'][Math.floor(fr() * 4)]; c.beginPath(); c.arc(x, y - 7, 2.2, 0, Math.PI * 2); c.fill(); }
+  }
+  drawWall(c);
+}
+function hill(c, base, amp, col, seed, f) {
+  c.fillStyle = col; c.beginPath(); c.moveTo(-1500, base);
+  for (let x = -1500; x <= 2500; x += 20) c.lineTo(x, base - amp * (.55 + .3 * Math.sin(x * f + seed) + .15 * Math.sin(x * f * 2.7 + seed * 2)));
+  c.lineTo(2500, base + 10); c.lineTo(-1500, base + 10); c.closePath(); c.fill();
+}
+function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function topiary(c, x, y, s, r) {
+  c.fillStyle = 'rgba(0,0,0,.12)'; c.beginPath(); c.ellipse(x + 3, y + 1, 12 * s, 3 * s, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#3f7a33';
+  if (r() < .5) { c.beginPath(); c.moveTo(x - 10 * s, y); c.lineTo(x, y - 34 * s); c.lineTo(x + 10 * s, y); c.closePath(); c.fill(); }
+  else { c.beginPath(); c.arc(x, y - 11 * s, 11 * s, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = 'rgba(255,255,255,.12)'; c.beginPath(); c.arc(x - 3 * s, y - 15 * s, 4 * s, 0, Math.PI * 2); c.fill();
+}
+function palace(c, cx, base) {
+  const wall = '#ece4d2', shade = '#d4cab4', roof = '#7f97ad', dome = '#93abbe', gold = '#d8b55c', win = '#8d9fb0';
+  c.save(); c.globalAlpha = .93;
+  const rect = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const cone = (x, y, w, h, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(x - w / 2 - 2, y); c.lineTo(x, y - h); c.lineTo(x + w / 2 + 2, y); c.closePath(); c.fill(); };
+  const flag = (x, y) => { c.strokeStyle = '#6b5b4a'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 12); c.stroke(); c.fillStyle = '#c8463c'; c.beginPath(); c.moveTo(x, y - 12); c.lineTo(x + 9, y - 9); c.lineTo(x, y - 6); c.fill(); };
+  // wings
+  rect(cx - 135, base - 48, 75, 48, wall); rect(cx + 60, base - 48, 75, 48, wall);
+  rect(cx - 135, base - 52, 75, 5, roof); rect(cx + 60, base - 52, 75, 5, roof);
+  // central block
+  rect(cx - 60, base - 72, 120, 72, wall); rect(cx - 62, base - 76, 124, 5, roof);
+  // shading strip
+  rect(cx + 40, base - 72, 20, 72, shade); rect(cx + 118, base - 48, 17, 48, shade);
+  // outer towers
+  [[-148, 24, 92], [148, 24, 92], [-68, 16, 84], [68, 16, 84]].forEach(([dx, w, h]) => {
+    rect(cx + dx - w / 2, base - h, w, h, wall);
+    rect(cx + dx + w / 4, base - h, w / 4, h, shade);
+    cone(cx + dx, base - h, w, w * 1.35, roof);
+    for (let y = base - h + 12; y < base - 10; y += 16) rect(cx + dx - 3, y, 6, 8, win);
+  });
+  flag(cx - 148, base - 92 - 32); flag(cx + 148, base - 92 - 32);
+  // drum & dome
+  rect(cx - 34, base - 90, 68, 15, wall);
+  for (let x = -28; x < 30; x += 10) rect(cx + x, base - 87, 4, 9, win);
+  c.fillStyle = dome; c.beginPath(); c.ellipse(cx, base - 90, 38, 40, 0, Math.PI, 0); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.25)'; c.beginPath(); c.ellipse(cx - 12, base - 104, 9, 20, -.3, 0, Math.PI * 2); c.fill();
+  rect(cx - 5, base - 138, 10, 10, gold);
+  c.strokeStyle = gold; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, base - 138); c.lineTo(cx, base - 150); c.stroke();
+  c.fillStyle = gold; c.beginPath(); c.arc(cx, base - 151, 2.6, 0, Math.PI * 2); c.fill();
+  // windows
+  for (let row = 0; row < 2; row++) {
+    for (let x = cx - 128; x < cx - 64; x += 12) rect(x, base - 40 + row * 18, 6, 10, win);
+    for (let x = cx + 68; x < cx + 132; x += 12) rect(x, base - 40 + row * 18, 6, 10, win);
+  }
+  for (let x = cx - 52; x < cx + 52; x += 13) rect(x, base - 62, 6, 11, win);
+  // entrance with columns and pediment
+  c.fillStyle = shade; c.beginPath(); c.moveTo(cx - 26, base - 38); c.lineTo(cx, base - 50); c.lineTo(cx + 26, base - 38); c.closePath(); c.fill();
+  for (let x = -22; x <= 22; x += 11) rect(cx + x - 2, base - 38, 4, 38, '#f7f2e6');
+  rect(cx - 7, base - 20, 14, 20, '#6f7f8f');
+  // stairs
+  rect(cx - 30, base - 3, 60, 3, shade);
+  c.restore();
+}
+function drawWall(c) {
+  const { x, w, top } = WALL, h = GY - top;
+  c.fillStyle = 'rgba(0,0,0,.22)'; c.beginPath(); c.ellipse(x + w / 2 + 6, GY + 3, 32, 6, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#a89f8e'; c.fillRect(x, top, w, h);
+  // bricks
+  const bh = 15;
+  for (let i = 0, y = top; y < GY; i++, y += bh) {
+    const off = i % 2 ? w / 2 : 0;
+    for (let bx = x - off; bx < x + w; bx += w / 2 + 0.01) {
+      const x0 = Math.max(x, bx), x1 = Math.min(x + w, bx + w / 2);
+      if (x1 - x0 < 1) continue;
+      const shadeV = 150 + ((i * 7 + Math.round(bx)) % 5) * 8;
+      c.fillStyle = `rgb(${shadeV + 10},${shadeV + 4},${shadeV - 10})`;
+      c.fillRect(x0 + 1, y + 1, x1 - x0 - 2, Math.min(bh, GY - y) - 2);
+    }
+  }
+  c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(x + w - 6, top, 6, h); // side shade
+  // capstones
+  c.fillStyle = '#8b8273'; c.fillRect(x - 5, top - 8, w + 10, 9);
+  c.fillStyle = '#9d9483'; c.fillRect(x - 5, top - 8, w + 10, 3);
+  // moss
+  c.fillStyle = 'rgba(80,130,50,.75)';
+  [[x + 3, GY - 10, 7], [x + 18, GY - 6, 6], [x + 6, top + 40, 3], [x + 20, top + 2, 3.5]].forEach(([mx, my, r]) => { c.beginPath(); c.arc(mx, my, r, 0, Math.PI * 2); c.fill(); });
+}
+
+// ---------- sound ----------
+let actx = null, muted = false;
+function ensureAudio() {
+  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { actx = null; }
+}
+function tone(f0, dur, type, vol, f1) {
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + .02);
+}
+function noise(dur, vol, freq) {
+  const t = actx.currentTime, n = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = actx.createBufferSource(), fl = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = b; fl.type = 'bandpass'; fl.frequency.value = freq; g.gain.value = vol;
+  s.connect(fl).connect(g).connect(actx.destination); s.start(t);
+}
+function sfx(n) {
+  if (muted || !actx) return;
+  try {
+    if (n === 'shoot') { tone(480, .14, 'triangle', .14, 160); noise(.09, .25, 2500); }
+    else if (n === 'hit') { tone(150, .28, 'sine', .4, 55); noise(.14, .35, 700); }
+    else if (n === 'wall') { noise(.07, .3, 1400); tone(240, .05, 'square', .04, 140); }
+    else if (n === 'jump') tone(280, .12, 'sine', .07, 520);
+    else if (n === 'win') [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, .25, 'triangle', .15), i * 140));
+    else if (n === 'lose') [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, .35, 'sine', .15), i * 200));
+  } catch (e) { }
+}
+
+// ---------- game state ----------
+let state = 'menu', difficulty = 'normal', P = DIFF.normal;
+let player, ai, arrows = [], parts = [], shake = 0, overT = 0, winner = null, banner = 0;
+const AIM_SPEED = 1.3; // radians per second while an aim key is held
+const input = { left: false, right: false, jump: false, aimUp: false, aimDown: false, shootHeld: false, shootQ: false, aim: -.15 };
+let mouseAim = false;
+const clouds = Array.from({ length: 6 }, (_, i) => ({ x: i * 190 + Math.random() * 80, y: 40 + Math.random() * 130, s: .6 + Math.random() * .7, v: 6 + Math.random() * 10 }));
+
+function makeArcher(x, f, col, dark, minX, maxX) {
+  return { x, y: GY, vx: 0, vy: 0, ground: true, f, col, dark, minX, maxX, hits: 0, cd: 0, inv: 0, ang: f > 0 ? 0 : Math.PI, walk: 0, fallen: 0, pull: 1,
+    tx: x, moveT: 0, aimT: 0, reactT: 0, sawJump: false, willFollow: false };
+}
+function reset() {
+  player = makeArcher(220, 1, '#2f6fb8', '#1c4579', 50, WALL.x - 70);
+  ai = makeArcher(780, -1, '#c0392b', '#7d1f16', WALL.x + WALL.w + 70, W - 50);
+  arrows = []; parts = []; shake = 0; overT = 0; winner = null; banner = 1.4;
+  input.aim = -.15;
+}
+reset();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const bowPos = a => ({ x: a.x + a.f * 2, y: a.y - 46 });
+// Liang–Barsky: returns entry t in [0,1] where segment enters rect, or -1
+function segRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+  let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+  const p = [-dx, dx, -dy, dy], q = [x0 - rx, rx + rw - x0, y0 - ry, ry + rh - y0];
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) { if (q[i] < 0) return -1; }
+    else { const r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return -1; if (r > t0) t0 = r; } else { if (r < t0) return -1; if (r < t1) t1 = r; } }
+  }
+  return t0;
+}
+const wallHit = (x0, y0, x1, y1) => segRect(x0, y0, x1, y1, WALL.x - 5, WALL.top - 8, WALL.w + 10, GY - WALL.top + 200);
+
+function physics(a, dt, dir, wantJump) {
+  a.vx = dir * MOVE;
+  a.x = clamp(a.x + a.vx * dt, a.minX, a.maxX);
+  if (wantJump && a.ground) { a.vy = -JUMP_V; a.ground = false; if (a === player) sfx('jump'); }
+  if (!a.ground) { a.vy += GRAV * dt; a.y += a.vy * dt; if (a.y >= GY) { a.y = GY; a.vy = 0; a.ground = true; } }
+  if (a.ground && dir) a.walk += dt * 13;
+  a.cd = Math.max(0, a.cd - dt); a.inv = Math.max(0, a.inv - dt);
+  a.pull += ((a.cd <= 0 ? 1 : .1) - a.pull) * Math.min(1, dt * 12);
+}
+function shoot(a, ang) {
+  const b = bowPos(a);
+  arrows.push({ x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, vx: Math.cos(ang) * ARROW_SPEED, vy: Math.sin(ang) * ARROW_SPEED, ang, owner: a, stuck: false, life: 0 });
+  a.cd = a === player ? .5 : P.cd; a.pull = 0;
+  sfx('shoot');
+}
+function burst(x, y, cols, n, sp) {
+  for (let i = 0; i < n; i++) { const t = Math.random() * Math.PI * 2, s = sp * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(t) * s, vy: Math.sin(t) * s - 60, life: .5 + Math.random() * .4, col: cols[i % cols.length], r: 1.5 + Math.random() * 2 }); }
+}
+function hitArcher(t, ar) {
+  t.hits++; t.inv = .7; shake = 9;
+  burst(ar.x, ar.y, ['#ffffff', t.col, '#ffd84a'], 18, 160);
+  sfx('hit');
+  if (t.hits >= MAX_HITS && state === 'play') { state = 'over'; winner = t === player ? ai : player; overT = 0; sfx(winner === player ? 'win' : 'lose'); }
+}
+
+// ---------- update ----------
+function update(dt) {
+  clouds.forEach(c => { c.x += c.v * dt; if (c.x > W + 150) { c.x = -150; c.y = 40 + Math.random() * 130; } });
+  if (state === 'menu') return;
+  banner = Math.max(0, banner - dt);
+  const playing = state === 'play';
+
+  // player
+  const pdir = playing ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0;
+  physics(player, dt, pdir, playing && input.jump);
+  if (playing) input.aim += ((input.aimDown ? 1 : 0) - (input.aimUp ? 1 : 0)) * AIM_SPEED * dt;
+  input.aim = clamp(input.aim, -Math.PI / 2 + .05, Math.PI / 2 - .05);
+  player.ang = input.aim;
+  if (playing && (input.shootQ || input.shootHeld) && player.cd <= 0) shoot(player, player.ang);
+  input.shootQ = false;
+
+  // computer
+  let adir = 0, ajump = false;
+  if (playing) {
+    ai.moveT -= dt;
+    if (ai.moveT <= 0) {
+      ai.moveT = .7 + Math.random() * 1.8;
+      const r = Math.random();
+      ai.tx = r < .25 ? ai.x : r < .55 ? ai.minX + Math.random() * 90 : ai.minX + Math.random() * (ai.maxX - ai.minX);
+    }
+    if (Math.abs(ai.tx - ai.x) > 6) adir = Math.sign(ai.tx - ai.x);
+    if (!player.ground && !ai.sawJump) { ai.sawJump = true; ai.reactT = P.react * (.7 + Math.random() * .6); ai.willFollow = Math.random() < P.follow; }
+    if (player.ground) ai.sawJump = false;
+    if (ai.reactT > 0) { ai.reactT -= dt; if (ai.reactT <= 0 && ai.willFollow) ajump = true; }
+    if (ai.ground && Math.random() < P.jumpRate * dt) ajump = true;
+  }
+  physics(ai, dt, adir, ajump);
+  {
+    const b = bowPos(ai);
+    let px = player.x, py = player.y;
+    if (P.lead) {
+      const t = Math.hypot(px - b.x, py - 40 - b.y) / ARROW_SPEED;
+      px = clamp(player.x + player.vx * t, player.minX, player.maxX);
+      if (!player.ground) py = Math.min(GY, player.y + player.vy * t + .5 * GRAV * t * t);
+    }
+    // aim at the lowest part of the body that has a clear line over the wall
+    let tx = px, ty = py - 40, clear = false;
+    for (const off of [40, 52, 30, 62]) {
+      if (wallHit(b.x, b.y, px, py - off) < 0) { ty = py - off; clear = true; break; }
+    }
+    const want = Math.atan2(ty - b.y, tx - b.x);
+    ai.ang += (want - ai.ang) * Math.min(1, dt * 10);
+    ai.aimT = clear ? ai.aimT + dt : 0;
+    if (playing && clear && ai.aimT >= P.aim && ai.cd <= 0) { shoot(ai, want + (Math.random() * 2 - 1) * P.noise); ai.aimT = 0; }
+  }
+
+  // arrows
+  for (const ar of arrows) {
+    if (ar.stuck) { ar.life += dt; continue; }
+    const steps = 3;
+    for (let s = 0; s < steps && !ar.stuck && !ar.dead; s++) {
+      ar.x += ar.vx * dt / steps; ar.y += ar.vy * dt / steps;
+      if (ar.x > WALL.x - 3 && ar.x < WALL.x + WALL.w + 3 && ar.y > WALL.top - 8 && ar.y < GY) {
+        ar.stuck = true; ar.x += Math.cos(ar.ang) * 6; ar.y += Math.sin(ar.ang) * 6;
+        burst(ar.x, ar.y, ['#cfc6b3', '#9d9483'], 7, 90); sfx('wall'); break;
+      }
+      if (ar.y >= GY + 6) { ar.stuck = true; ar.y = GY + 6; break; }
+      const t = ar.owner === player ? ai : player;
+      if (ar.x > t.x - 13 && ar.x < t.x + 13 && ar.y > t.y - 70 && ar.y < t.y + 2 && state !== 'menu') {
+        if (t.inv > 0 || t.hits >= MAX_HITS) { ar.dead = true; burst(ar.x, ar.y, ['#ffffff'], 5, 80); }
+        else { ar.dead = true; hitArcher(t, ar); }
+      }
+    }
+    if (ar.x < -200 || ar.x > W + 200 || ar.y < -600) ar.dead = true;
+  }
+  arrows = arrows.filter(a => !a.dead && !(a.stuck && a.life > 5));
+
+  for (const p of parts) { p.life -= dt; p.vy += 500 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  parts = parts.filter(p => p.life > 0);
+  shake = Math.max(0, shake - dt * 30);
+
+  if (state === 'over') {
+    overT += dt;
+    const loser = winner === player ? ai : player;
+    loser.fallen = Math.min(1, loser.fallen + dt * 2.5);
+    if (overT > 1.3 && ov.classList.contains('hide')) showEnd();
+  }
+}
+
+// ---------- drawing ----------
+function drawCloud(c) {
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  [[0, 0, 26], [24, -10, 22], [48, 0, 24], [22, 8, 22]].forEach(([dx, dy, r]) => { ctx.beginPath(); ctx.arc(c.x + dx * c.s, c.y + dy * c.s, r * c.s, 0, Math.PI * 2); ctx.fill(); });
+}
+function drawArcher(a) {
+  const c = ctx, f = a.f, h = GY - a.y;
+  c.save();
+  c.fillStyle = `rgba(0,0,0,${.25 * Math.max(.3, 1 - h / 180)})`;
+  c.beginPath(); c.ellipse(a.x, GY + 2, 17 * (1 - h / 400) + (a.fallen ? 18 : 0), 4, 0, 0, Math.PI * 2); c.fill();
+  c.translate(a.x, a.y);
+  if (a.fallen) { c.translate(0, -3 * a.fallen); c.rotate(-f * a.fallen * Math.PI / 2); }
+  if (a.inv > 0 && Math.floor(a.inv * 18) % 2 === 0) c.globalAlpha = .4;
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // legs
+  const sw = !a.ground ? .5 : a.vx ? Math.sin(a.walk) * .45 : 0;
+  [sw, -sw * (a.ground ? 1 : .2)].forEach((ang, i) => {
+    const kx = Math.sin(ang) * 14, ky = -28 + Math.cos(ang) * 14;
+    const fx = kx + Math.sin(ang * (a.ground ? 1 : -.6)) * 14, fy = ky + 14;
+    c.strokeStyle = i ? '#4c3a26' : '#5a4630'; c.lineWidth = 6;
+    c.beginPath(); c.moveTo(0, -28); c.lineTo(kx * f, ky); c.lineTo(fx * f, Math.min(fy, 0)); c.stroke();
+    c.strokeStyle = '#2b1f14'; c.lineWidth = 6.5; c.beginPath(); c.moveTo(fx * f - 1 * f, Math.min(fy, 0) - 1); c.lineTo(fx * f + 4 * f, Math.min(fy, 0)); c.stroke();
+  });
+  // quiver
+  c.save(); c.translate(-f * 7, -42); c.rotate(-f * .35);
+  c.fillStyle = '#7a4b22'; c.fillRect(-4, -14, 8, 26);
+  c.strokeStyle = '#eee'; c.lineWidth = 1.5;
+  for (let i = -2; i <= 2; i += 2) { c.beginPath(); c.moveTo(i, -14); c.lineTo(i, -21); c.stroke(); }
+  c.restore();
+  // tunic
+  c.fillStyle = a.col;
+  c.beginPath(); c.moveTo(-9, -52); c.lineTo(9, -52); c.lineTo(12, -24); c.lineTo(-12, -24); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.15)'; c.fillRect(-9 * f, -52, 5 * f, 26);
+  c.fillStyle = '#3b2a17'; c.fillRect(-11, -32, 22, 4);
+  c.fillStyle = '#d8b55c'; c.fillRect(-2, -32, 4, 4);
+  // head and hood
+  c.fillStyle = '#f0c9a0'; c.beginPath(); c.arc(f * 1, -61, 8.5, 0, Math.PI * 2); c.fill();
+  c.fillStyle = a.dark;
+  c.beginPath(); c.arc(0, -62, 10, Math.PI * .92, Math.PI * 2.08); c.lineTo(-f * 4, -58); c.lineTo(-f * 14, -50); c.lineTo(-f * 10, -63); c.closePath(); c.fill();
+  c.fillStyle = '#2b1f14'; c.beginPath(); c.arc(f * 5, -61, 1.4, 0, Math.PI * 2); c.fill();
+  // arms + bow
+  const ang = a.fallen ? (f > 0 ? 0 : Math.PI) : a.ang;
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const sx = f * 2, sy = -46, hx = sx + dx * 17, hy = sy + dy * 17;
+  const cx = hx - dx * 18, cy = hy - dy * 18, R = 18;
+  const t1x = cx + Math.cos(ang - 1.05) * R, t1y = cy + Math.sin(ang - 1.05) * R;
+  const t2x = cx + Math.cos(ang + 1.05) * R, t2y = cy + Math.sin(ang + 1.05) * R;
+  const pull = a.fallen ? 0 : a.pull;
+  const midx = (t1x + t2x) / 2, midy = (t1y + t2y) / 2;
+  const sdx = midx - dx * 12 * pull, sdy = midy - dy * 12 * pull;
+  c.strokeStyle = a.dark; c.lineWidth = 4.5;
+  c.beginPath(); c.moveTo(sx, sy); c.lineTo(hx, hy); c.stroke();
+  c.beginPath(); c.moveTo(sx, sy); c.lineTo(sdx, sdy); c.stroke();
+  c.strokeStyle = '#6b3f1a'; c.lineWidth = 3;
+  c.beginPath(); c.arc(cx, cy, R, ang - 1.05, ang + 1.05); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(t1x, t1y); c.lineTo(sdx, sdy); c.lineTo(t2x, t2y); c.stroke();
+  if (pull > .6) drawArrowShape(c, sdx + dx * ARROW_LEN, sdy + dy * ARROW_LEN, ang, a.col);
+  c.fillStyle = '#f0c9a0'; c.beginPath(); c.arc(hx, hy, 2.6, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+function drawArrowShape(c, tipX, tipY, ang, fletch, alpha) {
+  const dx = Math.cos(ang), dy = Math.sin(ang), tx = tipX - dx * ARROW_LEN, ty = tipY - dy * ARROW_LEN;
+  c.save(); if (alpha != null) c.globalAlpha = alpha;
+  c.strokeStyle = '#6b4a26'; c.lineWidth = 2; c.lineCap = 'butt';
+  c.beginPath(); c.moveTo(tx, ty); c.lineTo(tipX - dx * 6, tipY - dy * 6); c.stroke();
+  c.fillStyle = '#7d8790'; c.beginPath(); c.moveTo(tipX, tipY);
+  c.lineTo(tipX - dx * 8 - dy * 3.5, tipY - dy * 8 + dx * 3.5); c.lineTo(tipX - dx * 8 + dy * 3.5, tipY - dy * 8 - dx * 3.5); c.closePath(); c.fill();
+  c.fillStyle = fletch;
+  c.beginPath(); c.moveTo(tx + dx * 9, ty + dy * 9); c.lineTo(tx - dy * 4, ty + dx * 4); c.lineTo(tx + dx * 2, ty + dy * 2); c.lineTo(tx + dy * 4, ty - dx * 4); c.closePath(); c.fill();
+  c.restore();
+}
+function drawAim() {
+  if (state !== 'play' || !mouseAim) return; // aim line only with mouse aiming
+  const b = bowPos(player), dx = Math.cos(player.ang), dy = Math.sin(player.ang);
+  const x0 = b.x + dx * 22, y0 = b.y + dy * 22, x1 = x0 + dx * 1500, y1 = y0 + dy * 1500;
+  const t = wallHit(x0, y0, x1, y1);
+  const blocked = t >= 0;
+  const len = blocked ? Math.min(1500 * t, 1500) : 260;
+  ctx.save();
+  ctx.setLineDash([6, 7]); ctx.lineWidth = 2;
+  ctx.strokeStyle = blocked ? 'rgba(220,60,50,.75)' : 'rgba(255,255,255,.9)';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + dx * len, y0 + dy * len); ctx.stroke();
+  if (blocked) { const ex = x0 + dx * len, ey = y0 + dy * len; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(ex - 5, ey - 5); ctx.lineTo(ex + 5, ey + 5); ctx.moveTo(ex + 5, ey - 5); ctx.lineTo(ex - 5, ey + 5); ctx.stroke(); }
+  ctx.restore();
+}
+function heart(x, y, s, full, col) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath(); ctx.moveTo(0, 4); ctx.bezierCurveTo(-10, -4, -6, -12, 0, -6); ctx.bezierCurveTo(6, -12, 10, -4, 0, 4); ctx.closePath();
+  ctx.fillStyle = full ? col : 'rgba(255,255,255,.35)'; ctx.fill();
+  ctx.lineWidth = 1.2 / s * 1.2; ctx.strokeStyle = 'rgba(40,20,10,.6)'; ctx.stroke();
+  ctx.restore();
+}
+function drawHUD() {
+  const lives = (a, x, align, label) => {
+    ctx.font = '700 17px Cinzel, Georgia, serif'; ctx.textAlign = align; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; roundRect(ctx, align === 'left' ? x - 8 : x - 150, 12, 158, 54, 10); ctx.fill();
+    ctx.fillStyle = a.dark; ctx.fillText(label, x, 28);
+    for (let i = 0; i < MAX_HITS; i++) {
+      const hx = align === 'left' ? x + 9 + i * 26 : x - 9 - (MAX_HITS - 1 - i) * 26;
+      heart(hx, 50, 1.3, i < MAX_HITS - a.hits, '#d8323c');
+    }
+  };
+  lives(player, 22, 'left', 'You');
+  lives(ai, W - 22, 'right', 'Computer');
+  if (banner > 0 && state === 'play') {
+    ctx.save(); ctx.globalAlpha = Math.min(1, banner * 1.5);
+    ctx.font = '700 46px Cinzel, Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(40,25,10,.6)'; ctx.strokeText('Draw your bows!', W / 2, 160);
+    ctx.fillStyle = '#fff6dc'; ctx.fillText('Draw your bows!', W / 2, 160);
+    ctx.restore();
+  }
+}
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (bg) ctx.drawImage(bg, 0, 0);
+  setWorld(ctx);
+  clouds.forEach(drawCloud);
+  if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  for (const ar of arrows) if (ar.stuck) drawArrowShape(ctx, ar.x, ar.y, ar.ang, ar.owner.col, ar.life > 4 ? 5 - ar.life : 1);
+  drawArcher(player); drawArcher(ai);
+  drawAim();
+  for (const ar of arrows) if (!ar.stuck) drawArrowShape(ctx, ar.x, ar.y, ar.ang, ar.owner.col);
+  for (const p of parts) { ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  setWorld(ctx);
+  if (state !== 'menu') drawHUD();
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- UI ----------
+const ov = document.getElementById('ov'), goBtn = document.getElementById('go');
+const ovTitle = document.getElementById('ovTitle'), ovText = document.getElementById('ovText');
+document.getElementById('keys').innerHTML = isTouch
+  ? 'Use <b>◀ ▶</b> to move, <b>▲ ▼</b> to aim and <b>Jump</b> to leap. Press <b>Shoot</b> to fire, or tap the sky to shoot there. Turn your phone sideways for the best view.'
+  : 'Move <b>A</b> <b>D</b> or <b>←</b> <b>→</b> &nbsp; Jump <b>W</b> or <b>Space</b><br>Aim <b>↑</b> <b>↓</b> &nbsp; Shoot <b>F</b> or <b>Enter</b><br>Mouse aiming is off; switch it on with the button at the top or <b>M</b>.<br>With mouse aiming on, a dotted aim line turns red when the wall is in the way.';
+document.querySelectorAll('#diff button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#diff button').forEach(x => x.classList.toggle('sel', x === b));
+  difficulty = b.dataset.d;
+}));
+function start() {
+  ensureAudio();
+  P = DIFF[difficulty]; reset(); state = 'play';
+  ov.classList.add('hide');
+  if (isTouch) document.getElementById('touch').style.display = 'flex';
+}
+goBtn.addEventListener('click', start);
+function showEnd() {
+  const won = winner === player;
+  ovTitle.textContent = won ? 'Victory!' : 'Defeated';
+  ovText.innerHTML = won
+    ? `Your arrows found their mark. You took ${player.hits} hit${player.hits === 1 ? '' : 's'}.`
+    : `The computer's archer hit you three times. You landed ${ai.hits} hit${ai.hits === 1 ? '' : 's'}.`;
+  goBtn.textContent = 'Play again';
+  ov.classList.remove('hide');
+  document.getElementById('touch').style.display = 'none';
+}
+const muteBtn = document.getElementById('mute');
+const mouseBtn = document.getElementById('mouse');
+function setMouse(on) { mouseAim = on; mouseBtn.textContent = 'Mouse aim: ' + (on ? 'on' : 'off'); cv.classList.toggle('mouse', on); input.shootHeld = false; }
+mouseBtn.addEventListener('click', e => { setMouse(!mouseAim); mouseBtn.blur(); });
+muteBtn.addEventListener('click', () => { muted = !muted; muteBtn.textContent = 'Sound: ' + (muted ? 'off' : 'on'); ensureAudio(); muteBtn.blur(); });
+
+// keyboard
+const K = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', KeyW: 'jump', Space: 'jump', ArrowUp: 'aimUp', ArrowDown: 'aimDown' };
+addEventListener('keydown', e => {
+  if (state !== 'play') { if (e.code === 'Enter' && !ov.classList.contains('hide')) { e.preventDefault(); start(); } return; }
+  if (e.code === 'KeyM') { setMouse(!mouseAim); return; }
+  if (K[e.code]) { input[K[e.code]] = true; e.preventDefault(); }
+  if (e.code === 'KeyF' || e.code === 'Enter') { input.shootHeld = true; input.shootQ = true; e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  if (K[e.code]) input[K[e.code]] = false;
+  if (e.code === 'KeyF' || e.code === 'Enter') input.shootHeld = false;
+});
+addEventListener('blur', () => { input.left = input.right = input.jump = input.aimUp = input.aimDown = input.shootHeld = false; });
+
+// pointer aiming on the canvas
+// the mouse only aims/shoots when "Mouse aim" is switched on; touch taps always work
+const pointerOk = e => e.pointerType !== 'mouse' || mouseAim;
+function aimAt(e) {
+  const x = (e.clientX - offX) / scale, y = (e.clientY - offY) / scale, b = bowPos(player);
+  input.aim = clamp(Math.atan2(y - b.y, x - b.x), -Math.PI / 2 + .05, Math.PI / 2 - .05);
+}
+cv.addEventListener('pointermove', e => { if (pointerOk(e) && state === 'play' && (e.pointerType === 'mouse' || e.buttons)) aimAt(e); });
+cv.addEventListener('pointerdown', e => {
+  ensureAudio();
+  if (!pointerOk(e) || state !== 'play') return;
+  aimAt(e); input.shootQ = true; if (e.pointerType === 'mouse') input.shootHeld = true;
+});
+addEventListener('pointerup', e => { if (e.pointerType === 'mouse') input.shootHeld = false; });
+
+// touch buttons
+function hold(id, key) {
+  const el = document.getElementById(id);
+  const on = e => { e.preventDefault(); ensureAudio(); input[key] = true; if (key === 'shootHeld') input.shootQ = true; el.classList.add('on'); };
+  const off = e => { e.preventDefault(); input[key] = false; el.classList.remove('on'); };
+  el.addEventListener('pointerdown', on);
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, off));
+}
+hold('bL', 'left'); hold('bR', 'right'); hold('bU', 'aimUp'); hold('bD', 'aimDown'); hold('bJ', 'jump'); hold('bS', 'shootHeld');
+
+addEventListener('resize', resize);
+resize();
+if (document.fonts) document.fonts.ready.then(() => buildBg());
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Drawing games
 
-Six small phone games, most of them made from children's drawings. Each one is a single HTML file and runs in any browser.
+Seven small phone games, most of them made from children's drawings. Each one is a single HTML file and runs in any browser.
 
 | Game | How to play |
 |---|---|
@@ -10,5 +10,6 @@ Six small phone games, most of them made from children's drawings. Each one is a
 | [Ledge jumper](ledge-jumper/) | Jump from ledge to ledge and leave each screen on the left. Left, right and jump buttons; moving and crumbling ledges; stars to collect. |
 | [Pop the rain 3D](pop-the-rain-3d/) | A colorful 3D version of Pop the rain (needs internet to load three.js). |
 | [Solstice: Sun and Moon](solstice/) | Strategy game against the computer: move Sun or Moon pieces across a board with five shrines, and when one piece attacks another, fight it out in a real-time arena. Touch stick and STRIKE button, or arrow keys and Space. |
+| [Archers' Duel](archers-duel/) | Two archers face each other across a stone wall on a palace lawn. Jump above the wall to get a clear shot at the computer's archer; the first one hit 3 times loses. Arrow keys or A/D to move, ↑/↓ to aim, W or Space to jump, F to shoot (mouse aiming can be switched on with M). Touch buttons on phones. |
 
 To play them online, turn on GitHub Pages in the repository settings (Settings → Pages → deploy from the main branch).
