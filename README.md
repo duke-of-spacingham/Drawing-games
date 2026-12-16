@@ -12,4 +12,11 @@ Seven small phone games, most of them made from children's drawings. Each one is
 | [Solstice: Sun and Moon](solstice/) | Strategy game against the computer: move Sun or Moon pieces across a board with five shrines, and when one piece attacks another, fight it out in a real-time arena. Touch stick and STRIKE button, or arrow keys and Space. |
 | [Archers' Duel](archers-duel/) | Two archers face each other across a stone wall on a palace lawn. Jump above the wall to get a clear shot at the computer's archer; the first one hit 3 times loses. Arrow keys or A/D to move, ↑/↓ to aim, W or Space to jump, F to shoot (mouse aiming can be switched on with M). Touch buttons on phones. |
 
+## 3D computer games
+
+| Game | How to play |
+|---|---|
+| [Solstice 3D](solstice-3d/) | The full 3D version of Solstice: animated creatures, a floating board you can turn and tilt, and duels in a torch-lit arena, with an optional first-person view (eye button or V) and full screen (F). Works offline, and needs a browser with WebGL 2. Touch stick and STRIKE button, keyboard, or mouse. |
+
+
 To play them online, turn on GitHub Pages in the repository settings (Settings → Pages → deploy from the main branch).
