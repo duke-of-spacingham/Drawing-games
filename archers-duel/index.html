@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Archers' Duel</title>
-<meta name="claude:search" content="A side-view archery duel game played in the browser. Two archers face each other across a stone wall on a palace lawn; you jump above the wall to get a clear shot at the computer archer, who does the same. The first archer hit three times loses. Works with mouse and keyboard or touch buttons on a phone.">
+<meta name="claude:search" content="A side-view archery duel game played in the browser. Two archers face each other across a stone wall on a palace lawn; you jump above the wall to get a clear shot at the computer archer, who does the same. The first archer hit three times loses. Play alone against the computer or with two players on the same keyboard or phone. Works with mouse and keyboard or touch buttons on a phone.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Lora:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -32,6 +32,15 @@ h1{font:700 clamp(26px,6vw,40px)/1.05 Cinzel,Georgia,serif;margin:0 0 8px;color:
 .tb{width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.85);color:#fff;font:700 15px Lora,Georgia,serif;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 3px rgba(0,0,0,.6);touch-action:none}
 .tb.on{background:rgba(255,255,255,.6)}
 .tb svg{width:26px;height:26px;fill:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+#touch2{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:flex-end;padding:8px 10px calc(8px + env(safe-area-inset-bottom));pointer-events:none;z-index:5}
+#touch2 .pad{display:grid;grid-template-columns:repeat(3,54px);gap:8px;pointer-events:auto}
+#touch2 .tb{width:54px;height:54px;font-size:13px}
+#touch2 .tb svg{width:22px;height:22px}
+#touch2 .p1 .tb{border-color:#9cc7ff;background:rgba(47,111,184,.35)}
+#touch2 .p2 .tb{border-color:#ffb0a6;background:rgba(192,57,43,.35)}
+#touch2 .tb.on{background:rgba(255,255,255,.6)}
+.mode{margin:14px 0 0}
+.mode button.sel{background:#2f6fb8;border-color:#2f6fb8}
 #top{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:8px}
 #top button{background:rgba(255,255,255,.55);border:1px solid rgba(80,60,30,.4);border-radius:20px;padding:4px 12px;font:600 13px Lora,Georgia,serif;color:#3a2a14;cursor:pointer;min-height:32px}
 </style>
@@ -54,10 +63,33 @@ h1{font:700 clamp(26px,6vw,40px)/1.05 Cinzel,Georgia,serif;margin:0 0 8px;color:
   </div>
 </div>
 
+<div id="touch2">
+  <div class="pad p1">
+    <div class="tb" id="aL"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8z"/></svg></div>
+    <div class="tb" id="aR"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8z"/></svg></div>
+    <div class="tb" id="aJ">Jump</div>
+    <div class="tb" id="aU"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8z"/></svg></div>
+    <div class="tb" id="aD"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8z"/></svg></div>
+    <div class="tb" id="aS">Shoot</div>
+  </div>
+  <div class="pad p2">
+    <div class="tb" id="cJ">Jump</div>
+    <div class="tb" id="cL"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8z"/></svg></div>
+    <div class="tb" id="cR"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8z"/></svg></div>
+    <div class="tb" id="cS">Shoot</div>
+    <div class="tb" id="cU"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8z"/></svg></div>
+    <div class="tb" id="cD"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8z"/></svg></div>
+  </div>
+</div>
+
 <div class="ov" id="ov">
   <div class="panel">
     <h1 id="ovTitle">Archers' Duel</h1>
     <p id="ovText">A wall stands between you and the enemy archer. Jump above it to get a clear shot. The first archer hit <b>3 times</b> loses.</p>
+    <div class="diff mode" id="mode">
+      <button type="button" data-m="1p" class="sel">1 player</button>
+      <button type="button" data-m="2p">2 players</button>
+    </div>
     <div class="keys" id="keys"></div>
     <div class="diff" id="diff">
       <button type="button" data-d="easy">Easy</button>
@@ -273,10 +305,13 @@ function sfx(n) {
 }
 
 // ---------- game state ----------
-let state = 'menu', difficulty = 'normal', P = DIFF.normal;
+let state = 'menu', difficulty = 'normal', P = DIFF.normal, mode = '1p'; // mode: '1p' vs computer, '2p' two players
 let player, ai, arrows = [], parts = [], shake = 0, overT = 0, winner = null, banner = 0;
 const AIM_SPEED = 1.3; // radians per second while an aim key is held
-const input = { left: false, right: false, jump: false, aimUp: false, aimDown: false, shootHeld: false, shootQ: false, aim: -.15 };
+const mkInput = () => ({ left: false, right: false, jump: false, aimUp: false, aimDown: false, shootHeld: false, shootQ: false, aim: -.15 });
+const input = mkInput();   // player 1 (blue, left)
+const input2 = mkInput();  // player 2 (red, right) in two-player mode
+const human = a => a === player || mode === '2p';
 let mouseAim = false;
 const clouds = Array.from({ length: 6 }, (_, i) => ({ x: i * 190 + Math.random() * 80, y: 40 + Math.random() * 130, s: .6 + Math.random() * .7, v: 6 + Math.random() * 10 }));
 
@@ -288,7 +323,7 @@ function reset() {
   player = makeArcher(220, 1, '#2f6fb8', '#1c4579', 50, WALL.x - 70);
   ai = makeArcher(780, -1, '#c0392b', '#7d1f16', WALL.x + WALL.w + 70, W - 50);
   arrows = []; parts = []; shake = 0; overT = 0; winner = null; banner = 1.4;
-  input.aim = -.15;
+  input.aim = input2.aim = -.15;
 }
 reset();
 
@@ -309,7 +344,7 @@ const wallHit = (x0, y0, x1, y1) => segRect(x0, y0, x1, y1, WALL.x - 5, WALL.top
 function physics(a, dt, dir, wantJump) {
   a.vx = dir * MOVE;
   a.x = clamp(a.x + a.vx * dt, a.minX, a.maxX);
-  if (wantJump && a.ground) { a.vy = -JUMP_V; a.ground = false; if (a === player) sfx('jump'); }
+  if (wantJump && a.ground) { a.vy = -JUMP_V; a.ground = false; if (human(a)) sfx('jump'); }
   if (!a.ground) { a.vy += GRAV * dt; a.y += a.vy * dt; if (a.y >= GY) { a.y = GY; a.vy = 0; a.ground = true; } }
   if (a.ground && dir) a.walk += dt * 13;
   a.cd = Math.max(0, a.cd - dt); a.inv = Math.max(0, a.inv - dt);
@@ -318,7 +353,7 @@ function physics(a, dt, dir, wantJump) {
 function shoot(a, ang) {
   const b = bowPos(a);
   arrows.push({ x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, vx: Math.cos(ang) * ARROW_SPEED, vy: Math.sin(ang) * ARROW_SPEED, ang, owner: a, stuck: false, life: 0 });
-  a.cd = a === player ? .5 : P.cd; a.pull = 0;
+  a.cd = human(a) ? .5 : P.cd; a.pull = 0;
   sfx('shoot');
 }
 function burst(x, y, cols, n, sp) {
@@ -328,7 +363,7 @@ function hitArcher(t, ar) {
   t.hits++; t.inv = .7; shake = 9;
   burst(ar.x, ar.y, ['#ffffff', t.col, '#ffd84a'], 18, 160);
   sfx('hit');
-  if (t.hits >= MAX_HITS && state === 'play') { state = 'over'; winner = t === player ? ai : player; overT = 0; sfx(winner === player ? 'win' : 'lose'); }
+  if (t.hits >= MAX_HITS && state === 'play') { state = 'over'; winner = t === player ? ai : player; overT = 0; sfx(mode === '2p' || winner === player ? 'win' : 'lose'); }
 }
 
 // ---------- update ----------
@@ -347,6 +382,16 @@ function update(dt) {
   if (playing && (input.shootQ || input.shootHeld) && player.cd <= 0) shoot(player, player.ang);
   input.shootQ = false;
 
+  if (mode === '2p') {
+    // second human archer, facing left: aim is mirrored (angle measured from the left)
+    const d2 = playing ? (input2.right ? 1 : 0) - (input2.left ? 1 : 0) : 0;
+    physics(ai, dt, d2, playing && input2.jump);
+    if (playing) input2.aim += ((input2.aimDown ? 1 : 0) - (input2.aimUp ? 1 : 0)) * AIM_SPEED * dt;
+    input2.aim = clamp(input2.aim, -Math.PI / 2 + .05, Math.PI / 2 - .05);
+    ai.ang = Math.PI - input2.aim;
+    if (playing && (input2.shootQ || input2.shootHeld) && ai.cd <= 0) shoot(ai, ai.ang);
+    input2.shootQ = false;
+  } else {
   // computer
   let adir = 0, ajump = false;
   if (playing) {
@@ -380,6 +425,7 @@ function update(dt) {
     ai.ang += (want - ai.ang) * Math.min(1, dt * 10);
     ai.aimT = clear ? ai.aimT + dt : 0;
     if (playing && clear && ai.aimT >= P.aim && ai.cd <= 0) { shoot(ai, want + (Math.random() * 2 - 1) * P.noise); ai.aimT = 0; }
+  }
   }
 
   // arrows
@@ -518,8 +564,8 @@ function drawHUD() {
       heart(hx, 50, 1.3, i < MAX_HITS - a.hits, '#d8323c');
     }
   };
-  lives(player, 22, 'left', 'You');
-  lives(ai, W - 22, 'right', 'Computer');
+  lives(player, 22, 'left', mode === '2p' ? 'Player 1' : 'You');
+  lives(ai, W - 22, 'right', mode === '2p' ? 'Player 2' : 'Computer');
   if (banner > 0 && state === 'play') {
     ctx.save(); ctx.globalAlpha = Math.min(1, banner * 1.5);
     ctx.font = '700 46px Cinzel, Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -554,29 +600,56 @@ function loop(now) {
 // ---------- UI ----------
 const ov = document.getElementById('ov'), goBtn = document.getElementById('go');
 const ovTitle = document.getElementById('ovTitle'), ovText = document.getElementById('ovText');
-document.getElementById('keys').innerHTML = isTouch
-  ? 'Use <b>◀ ▶</b> to move, <b>▲ ▼</b> to aim and <b>Jump</b> to leap. Press <b>Shoot</b> to fire, or tap the sky to shoot there. Turn your phone sideways for the best view.'
-  : 'Move <b>A</b> <b>D</b> or <b>←</b> <b>→</b> &nbsp; Jump <b>W</b> or <b>Space</b><br>Aim <b>↑</b> <b>↓</b> &nbsp; Shoot <b>F</b> or <b>Enter</b><br>Mouse aiming is off; switch it on with the button at the top or <b>M</b>.<br>With mouse aiming on, a dotted aim line turns red when the wall is in the way.';
+const touchPad = () => document.getElementById(mode === '2p' ? 'touch2' : 'touch');
+function showKeys() {
+  document.getElementById('keys').innerHTML = mode === '2p'
+    ? (isTouch
+      ? 'Hold the phone sideways between you. <b>Player 1</b> (blue) uses the buttons on the left, <b>Player 2</b> (red) the buttons on the right: <b>◀ ▶</b> move, <b>▲ ▼</b> aim, <b>Jump</b> and <b>Shoot</b>.'
+      : '<b style="background:#d6e6fb">Player 1</b> (blue): move <b>A</b> <b>D</b> &nbsp; jump <b>W</b> &nbsp; aim <b>Q</b> <b>E</b> &nbsp; shoot <b>S</b><br><b style="background:#f8d9d4">Player 2</b> (red): move <b>J</b> <b>L</b> &nbsp; jump <b>I</b> &nbsp; aim <b>U</b> <b>O</b> &nbsp; shoot <b>K</b>')
+    : (isTouch
+      ? 'Use <b>◀ ▶</b> to move, <b>▲ ▼</b> to aim and <b>Jump</b> to leap. Press <b>Shoot</b> to fire, or tap the sky to shoot there. Turn your phone sideways for the best view.'
+      : 'Move <b>A</b> <b>D</b> or <b>←</b> <b>→</b> &nbsp; Jump <b>W</b> or <b>Space</b><br>Aim <b>↑</b> <b>↓</b> &nbsp; Shoot <b>F</b> or <b>Enter</b><br>Mouse aiming is off; switch it on with the button at the top or <b>M</b>.<br>With mouse aiming on, a dotted aim line turns red when the wall is in the way.');
+  document.getElementById('diff').style.display = mode === '2p' ? 'none' : '';
+}
+showKeys();
+document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('sel', x === b));
+  mode = b.dataset.m; showKeys();
+}));
 document.querySelectorAll('#diff button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#diff button').forEach(x => x.classList.toggle('sel', x === b));
   difficulty = b.dataset.d;
 }));
+function clearInputs() {
+  for (const i of [input, input2]) i.left = i.right = i.jump = i.aimUp = i.aimDown = i.shootHeld = i.shootQ = false;
+  document.querySelectorAll('.tb.on').forEach(el => el.classList.remove('on'));
+}
 function start() {
   ensureAudio();
-  P = DIFF[difficulty]; reset(); state = 'play';
+  P = DIFF[difficulty]; reset(); clearInputs(); state = 'play';
+  if (mode === '2p' && mouseAim) setMouse(false);
+  mouseBtn.style.display = mode === '2p' ? 'none' : '';
   ov.classList.add('hide');
-  if (isTouch) document.getElementById('touch').style.display = 'flex';
+  if (isTouch) touchPad().style.display = 'flex';
 }
 goBtn.addEventListener('click', start);
 function showEnd() {
   const won = winner === player;
+  if (mode === '2p') {
+    const n = won ? 1 : 2, loser = won ? ai : player, w = won ? player : ai;
+    ovTitle.textContent = `Player ${n} wins!`;
+    ovText.innerHTML = `The ${won ? 'blue' : 'red'} archer hit Player ${3 - n} three times and took ${w.hits} hit${w.hits === 1 ? '' : 's'}.`;
+  } else {
   ovTitle.textContent = won ? 'Victory!' : 'Defeated';
   ovText.innerHTML = won
     ? `Your arrows found their mark. You took ${player.hits} hit${player.hits === 1 ? '' : 's'}.`
     : `The computer's archer hit you three times. You landed ${ai.hits} hit${ai.hits === 1 ? '' : 's'}.`;
+  }
   goBtn.textContent = 'Play again';
   ov.classList.remove('hide');
   document.getElementById('touch').style.display = 'none';
+  document.getElementById('touch2').style.display = 'none';
+  clearInputs();
 }
 const muteBtn = document.getElementById('mute');
 const mouseBtn = document.getElementById('mouse');
@@ -585,22 +658,34 @@ mouseBtn.addEventListener('click', e => { setMouse(!mouseAim); mouseBtn.blur(); 
 muteBtn.addEventListener('click', () => { muted = !muted; muteBtn.textContent = 'Sound: ' + (muted ? 'off' : 'on'); ensureAudio(); muteBtn.blur(); });
 
 // keyboard
-const K = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', KeyW: 'jump', Space: 'jump', ArrowUp: 'aimUp', ArrowDown: 'aimDown' };
+const K = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', KeyW: 'jump', Space: 'jump', ArrowUp: 'aimUp', ArrowDown: 'aimDown', KeyF: 'shoot', Enter: 'shoot' };
+// two players on one keyboard: player 1 on the left side, player 2 on the right side
+const K2 = {
+  KeyA: [1, 'left'], KeyD: [1, 'right'], KeyW: [1, 'jump'], KeyQ: [1, 'aimUp'], KeyE: [1, 'aimDown'], KeyS: [1, 'shoot'],
+  KeyJ: [2, 'left'], KeyL: [2, 'right'], KeyI: [2, 'jump'], KeyU: [2, 'aimUp'], KeyO: [2, 'aimDown'], KeyK: [2, 'shoot']
+};
+function keyTarget(code) {
+  if (mode === '2p') { const k = K2[code]; return k ? [k[0] === 1 ? input : input2, k[1]] : null; }
+  return K[code] ? [input, K[code]] : null;
+}
 addEventListener('keydown', e => {
   if (state !== 'play') { if (e.code === 'Enter' && !ov.classList.contains('hide')) { e.preventDefault(); start(); } return; }
-  if (e.code === 'KeyM') { setMouse(!mouseAim); return; }
-  if (K[e.code]) { input[K[e.code]] = true; e.preventDefault(); }
-  if (e.code === 'KeyF' || e.code === 'Enter') { input.shootHeld = true; input.shootQ = true; e.preventDefault(); }
+  if (e.code === 'KeyM' && mode !== '2p') { setMouse(!mouseAim); return; }
+  const t = keyTarget(e.code);
+  if (!t) return;
+  e.preventDefault();
+  if (t[1] === 'shoot') { if (!e.repeat) t[0].shootQ = true; t[0].shootHeld = true; }
+  else t[0][t[1]] = true;
 });
 addEventListener('keyup', e => {
-  if (K[e.code]) input[K[e.code]] = false;
-  if (e.code === 'KeyF' || e.code === 'Enter') input.shootHeld = false;
+  const t = keyTarget(e.code);
+  if (t) t[0][t[1] === 'shoot' ? 'shootHeld' : t[1]] = false;
 });
-addEventListener('blur', () => { input.left = input.right = input.jump = input.aimUp = input.aimDown = input.shootHeld = false; });
+addEventListener('blur', clearInputs);
 
 // pointer aiming on the canvas
 // the mouse only aims/shoots when "Mouse aim" is switched on; touch taps always work
-const pointerOk = e => e.pointerType !== 'mouse' || mouseAim;
+const pointerOk = e => mode !== '2p' && (e.pointerType !== 'mouse' || mouseAim);
 function aimAt(e) {
   const x = (e.clientX - offX) / scale, y = (e.clientY - offY) / scale, b = bowPos(player);
   input.aim = clamp(Math.atan2(y - b.y, x - b.x), -Math.PI / 2 + .05, Math.PI / 2 - .05);
@@ -614,14 +699,17 @@ cv.addEventListener('pointerdown', e => {
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse') input.shootHeld = false; });
 
 // touch buttons
-function hold(id, key) {
+function hold(id, key, inp = input) {
   const el = document.getElementById(id);
-  const on = e => { e.preventDefault(); ensureAudio(); input[key] = true; if (key === 'shootHeld') input.shootQ = true; el.classList.add('on'); };
-  const off = e => { e.preventDefault(); input[key] = false; el.classList.remove('on'); };
+  const on = e => { e.preventDefault(); ensureAudio(); inp[key] = true; if (key === 'shootHeld') inp.shootQ = true; el.classList.add('on'); };
+  const off = e => { e.preventDefault(); inp[key] = false; el.classList.remove('on'); };
   el.addEventListener('pointerdown', on);
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, off));
 }
 hold('bL', 'left'); hold('bR', 'right'); hold('bU', 'aimUp'); hold('bD', 'aimDown'); hold('bJ', 'jump'); hold('bS', 'shootHeld');
+// two-player pads
+hold('aL', 'left'); hold('aR', 'right'); hold('aU', 'aimUp'); hold('aD', 'aimDown'); hold('aJ', 'jump'); hold('aS', 'shootHeld');
+hold('cL', 'left', input2); hold('cR', 'right', input2); hold('cU', 'aimUp', input2); hold('cD', 'aimDown', input2); hold('cJ', 'jump', input2); hold('cS', 'shootHeld', input2);
 
 addEventListener('resize', resize);
 resize();

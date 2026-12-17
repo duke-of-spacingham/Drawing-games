@@ -16,7 +16,7 @@ Small phone games, most of them made from children's drawings, plus a few comput
 | Game | How to play |
 |---|---|
 | [Solstice: Sun and Moon](solstice/) | Strategy game against the computer: move Sun or Moon pieces across a board with five shrines, and when one piece attacks another, fight it out in a real-time arena. Touch stick and STRIKE button, or arrow keys and Space. |
-| [Archers' Duel](archers-duel/) | Two archers face each other across a stone wall on a palace lawn. Jump above the wall to get a clear shot at the computer's archer; the first one hit 3 times loses. Arrow keys or A/D to move, ↑/↓ to aim, W or Space to jump, F to shoot (mouse aiming can be switched on with M). Touch buttons on phones. |
+| [Archers' Duel](archers-duel/) | Two archers face each other across a stone wall on a palace lawn. Jump above the wall to get a clear shot at the computer's archer; the first one hit 3 times loses. Choose 1 player (against the computer) or 2 players on the same device — in 2-player mode player 1 uses A/D, W, Q/E, S and player 2 uses J/L, I, U/O, K, and phones get a button pad for each player. Single player: arrow keys or A/D to move, ↑/↓ to aim, W or Space to jump, F to shoot (mouse aiming can be switched on with M). Touch buttons on phones. |
 
 ## 3D computer games
 
