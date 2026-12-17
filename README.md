@@ -9,6 +9,7 @@ Small phone games, most of them made from children's drawings, plus a few comput
 | [Pop the rain](pop-the-rain/) | Tap raindrops before they reach the kid, let hearts fall into their hands, and tap the sun when it glows. |
 | [Ledge jumper](ledge-jumper/) | Jump from ledge to ledge and leave each screen on the left. Left, right and jump buttons; moving and crumbling ledges; stars to collect. |
 | [Pop the rain 3D](pop-the-rain-3d/) | A colorful 3D version of Pop the rain (needs internet to load three.js). |
+| [Rain thrower](rain-thrower/) | Drag to run. Dodge the red rain or knock it away with your cross hands, and catch the smiley, star, heart and sun. Every full set brings the boss bat with a crown: catch shapes to throw them back at it. (On the לולוני משחקים page.) |
 
 ## Computer games
 
